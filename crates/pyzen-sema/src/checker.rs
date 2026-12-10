@@ -1,0 +1,1740 @@
+//! Two-pass static type checker, scope resolver, and control-flow analyzer.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use pyzen_ast::{
+    AssignTarget, BinaryOp, Block, CmpOp, Expr, ExprKind, Ident, Param, Program, Stmt, StmtKind,
+    TypeExpr, TypeExprKind, UnaryOp,
+};
+use pyzen_diagnostics::{Diagnostic, codes};
+use pyzen_source::Span;
+
+use crate::types::{Builtin, FuncSig, SemanticModel, Type, VarSymbol};
+
+#[derive(Clone, Debug)]
+struct FlowState {
+    assigned: BTreeSet<String>,
+    reachable: bool,
+}
+
+impl FlowState {
+    fn new() -> Self {
+        Self {
+            assigned: BTreeSet::new(),
+            reachable: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AssignContext {
+    AssignOrDecl,
+    Argument,
+    Return,
+}
+
+#[derive(Clone, Debug)]
+struct TopLevelCallSite {
+    callee: String,
+    span: Span,
+    assigned_globals: BTreeSet<String>,
+}
+
+struct FunctionCtx {
+    name: String,
+    return_type: Type,
+    locals: BTreeMap<String, VarSymbol>,
+    precollected_locals: BTreeSet<String>,
+    direct_global_reads: BTreeSet<String>,
+    direct_calls: BTreeSet<String>,
+}
+
+pub(crate) struct Checker {
+    diagnostics: Vec<Diagnostic>,
+    functions: BTreeMap<String, FuncSig>,
+    duplicate_func_spans: BTreeSet<Span>,
+    module_vars: BTreeMap<String, VarSymbol>,
+    module_end_assigned: BTreeSet<String>,
+    unassigned_globals_reported: BTreeSet<String>,
+    function_locals: BTreeMap<String, BTreeMap<String, VarSymbol>>,
+    func_global_reads: BTreeMap<String, BTreeSet<String>>,
+    func_calls: BTreeMap<String, BTreeSet<String>>,
+    top_level_calls: Vec<TopLevelCallSite>,
+    current_fn: Option<FunctionCtx>,
+    loop_depth: usize,
+}
+
+impl Checker {
+    pub(crate) fn new(initial_diagnostics: Vec<Diagnostic>) -> Self {
+        Self {
+            diagnostics: initial_diagnostics,
+            functions: BTreeMap::new(),
+            duplicate_func_spans: BTreeSet::new(),
+            module_vars: BTreeMap::new(),
+            module_end_assigned: BTreeSet::new(),
+            unassigned_globals_reported: BTreeSet::new(),
+            function_locals: BTreeMap::new(),
+            func_global_reads: BTreeMap::new(),
+            func_calls: BTreeMap::new(),
+            top_level_calls: Vec::new(),
+            current_fn: None,
+            loop_depth: 0,
+        }
+    }
+
+    pub(crate) fn check_program(mut self, program: &Program) -> (SemanticModel, Vec<Diagnostic>) {
+        // Pass 1: Collect all top-level function signatures so forward references work.
+        for stmt in &program.statements {
+            if let StmtKind::FuncDef {
+                name,
+                params,
+                return_type,
+                ..
+            } = &stmt.kind
+            {
+                self.collect_func_sig(name, params, return_type);
+            }
+        }
+
+        // Pass 2: Check top-level executable statements in order, populating `module_vars`
+        // and recording snapshots of assigned globals at every top-level function call.
+        let mut module_flow = FlowState::new();
+        let mut warned_unreachable = false;
+        for stmt in &program.statements {
+            if matches!(stmt.kind, StmtKind::FuncDef { .. }) {
+                continue;
+            }
+            if !module_flow.reachable && !warned_unreachable {
+                self.emit_unreachable(stmt.span);
+                warned_unreachable = true;
+            }
+            self.check_stmt(stmt, &mut module_flow);
+        }
+        self.module_end_assigned = module_flow.assigned;
+
+        // Pass 3: Check function bodies against function signatures and module variables.
+        for stmt in &program.statements {
+            if let StmtKind::FuncDef {
+                name, params, body, ..
+            } = &stmt.kind
+            {
+                if self.duplicate_func_spans.contains(&name.span) {
+                    continue;
+                }
+                self.check_func_body(name, params, body);
+            }
+        }
+
+        // Pass 4: Verify transitive global reads for top-level calls so no call reads
+        // a module variable before its definite assignment in top-level execution order.
+        self.verify_top_level_global_reads();
+
+        let model = SemanticModel {
+            module_vars: self.module_vars,
+            functions: self.functions,
+            function_locals: self.function_locals,
+        };
+        (model, self.diagnostics)
+    }
+
+    fn collect_func_sig(&mut self, name: &Ident, params: &[Param], return_type: &TypeExpr) {
+        if let Some(existing) = self.functions.get(&name.name) {
+            self.duplicate_func_spans.insert(name.span);
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E2002_DUPLICATE_DEFINITION,
+                    format!("la función `{}` ya está definida en este módulo", name.name),
+                )
+                .with_label(name.span, "definición de función duplicada")
+                .with_secondary_label(existing.name_span, "definida previamente aquí"),
+            );
+            return;
+        }
+
+        let mut seen_params: BTreeMap<String, Span> = BTreeMap::new();
+        let mut resolved_params = Vec::with_capacity(params.len());
+
+        for param in params {
+            let param_ty = self.resolve_type(&param.ty);
+            if let Some(&prev_span) = seen_params.get(&param.name.name) {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E2002_DUPLICATE_DEFINITION,
+                        format!(
+                            "parámetro duplicado `{}` en la función `{}`",
+                            param.name.name, name.name
+                        ),
+                    )
+                    .with_label(param.name.span, "parámetro repetido")
+                    .with_secondary_label(prev_span, "declarado previamente aquí"),
+                );
+            } else {
+                seen_params.insert(param.name.name.clone(), param.name.span);
+                resolved_params.push((param.name.name.clone(), param_ty));
+            }
+        }
+
+        let ret_ty = self.resolve_type(return_type);
+        self.functions.insert(
+            name.name.clone(),
+            FuncSig {
+                name: name.name.clone(),
+                params: resolved_params,
+                return_type: ret_ty,
+                name_span: name.span,
+            },
+        );
+    }
+
+    fn check_func_body(&mut self, name: &Ident, params: &[Param], body: &Block) {
+        let Some(sig) = self.functions.get(&name.name).cloned() else {
+            return;
+        };
+
+        let mut precollected_locals = BTreeSet::new();
+        for (p_name, _) in &sig.params {
+            precollected_locals.insert(p_name.clone());
+        }
+        collect_assigned_names_in_block(body, &mut precollected_locals);
+
+        let mut locals = BTreeMap::new();
+        let mut flow = FlowState::new();
+
+        for param in params {
+            if locals.contains_key(&param.name.name) {
+                continue;
+            }
+            let ty = sig
+                .params
+                .iter()
+                .find(|(p_name, _)| p_name == &param.name.name)
+                .map_or(Type::Error, |(_, ty)| ty.clone());
+            locals.insert(
+                param.name.name.clone(),
+                VarSymbol {
+                    ty,
+                    decl_span: param.name.span,
+                },
+            );
+            flow.assigned.insert(param.name.name.clone());
+        }
+
+        self.current_fn = Some(FunctionCtx {
+            name: name.name.clone(),
+            return_type: sig.return_type.clone(),
+            locals,
+            precollected_locals,
+            direct_global_reads: BTreeSet::new(),
+            direct_calls: BTreeSet::new(),
+        });
+
+        let saved_loop_depth = self.loop_depth;
+        self.loop_depth = 0;
+        self.check_block(body, &mut flow);
+        self.loop_depth = saved_loop_depth;
+
+        if sig.return_type != Type::None && !sig.return_type.contains_error() && flow.reachable {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E2007_MISSING_RETURN,
+                    format!(
+                        "la función `{}` debe devolver un valor de tipo `{}` en todas las rutas",
+                        name.name, sig.return_type
+                    ),
+                )
+                .with_label(name.span, "existe al menos una ruta sin `return`"),
+            );
+        }
+
+        if let Some(ctx) = self.current_fn.take() {
+            self.func_global_reads
+                .insert(ctx.name.clone(), ctx.direct_global_reads);
+            self.func_calls.insert(ctx.name.clone(), ctx.direct_calls);
+            self.function_locals.insert(ctx.name, ctx.locals);
+        }
+    }
+
+    fn verify_top_level_global_reads(&mut self) {
+        // Compute transitive global reads for each function via fixed-point iteration.
+        let mut transitive = self.func_global_reads.clone();
+        loop {
+            let mut changed = false;
+            let fn_names: Vec<String> = self.functions.keys().cloned().collect();
+            for caller in fn_names {
+                let Some(callees) = self.func_calls.get(&caller) else {
+                    continue;
+                };
+                let mut additions = Vec::new();
+                for callee in callees {
+                    if let Some(callee_globals) = transitive.get(callee) {
+                        for g in callee_globals {
+                            additions.push(g.clone());
+                        }
+                    }
+                }
+                let entry = transitive.entry(caller).or_default();
+                for g in additions {
+                    if entry.insert(g) {
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+
+        for call in &self.top_level_calls {
+            let Some(globals) = transitive.get(&call.callee) else {
+                continue;
+            };
+            for global_name in globals {
+                if self.unassigned_globals_reported.contains(global_name) {
+                    continue;
+                }
+                if !call.assigned_globals.contains(global_name) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E2003_UNBOUND_VARIABLE,
+                            format!(
+                                "la llamada a `{}` lee la variable global `{global_name}` antes de que esté asignada",
+                                call.callee
+                            ),
+                        )
+                        .with_label(
+                            call.span,
+                            format!("`{global_name}` aún no tiene un valor asignado en este punto"),
+                        ),
+                    );
+                }
+            }
+        }
+    }
+
+    fn check_block(&mut self, block: &Block, flow: &mut FlowState) {
+        let mut warned_unreachable = false;
+        for stmt in &block.statements {
+            if !flow.reachable && !warned_unreachable {
+                self.emit_unreachable(stmt.span);
+                warned_unreachable = true;
+            }
+            self.check_stmt(stmt, flow);
+        }
+    }
+
+    fn check_stmt(&mut self, stmt: &Stmt, flow: &mut FlowState) {
+        match &stmt.kind {
+            StmtKind::VarDecl { name, ty, value } => {
+                let resolved_ty = self.resolve_type(ty);
+                let init_ty = value
+                    .as_ref()
+                    .map(|expr| self.check_expr(expr, Some(&resolved_ty), flow));
+
+                if let Some(existing_span) = self.existing_binding_in_current_scope(&name.name) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E2002_DUPLICATE_DEFINITION,
+                            format!("el nombre `{}` ya está definido en este ámbito", name.name),
+                        )
+                        .with_label(name.span, "redeclaración no permitida")
+                        .with_secondary_label(existing_span, "definido previamente aquí"),
+                    );
+                    return;
+                }
+
+                if let (Some(expr), Some(actual_ty)) = (value.as_ref(), init_ty.as_ref()) {
+                    let _ = self.check_assignable(
+                        &resolved_ty,
+                        actual_ty,
+                        expr.span,
+                        AssignContext::AssignOrDecl,
+                    );
+                }
+
+                self.insert_var_in_current_scope(
+                    name.name.clone(),
+                    VarSymbol {
+                        ty: resolved_ty,
+                        decl_span: name.span,
+                    },
+                );
+                if value.is_some() {
+                    flow.assigned.insert(name.name.clone());
+                }
+            }
+
+            StmtKind::Assign { target, value } => match target {
+                AssignTarget::Name(name) => {
+                    if self.current_fn.is_none()
+                        && let Some(func) = self.functions.get(&name.name)
+                    {
+                        let fn_span = func.name_span;
+                        let _ = self.check_expr(value, None, flow);
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E2002_DUPLICATE_DEFINITION,
+                                format!(
+                                    "el nombre `{}` ya está definido como función en este módulo",
+                                    name.name
+                                ),
+                            )
+                            .with_label(name.span, "colisión con nombre de función")
+                            .with_secondary_label(fn_span, "función definida aquí"),
+                        );
+                        return;
+                    }
+
+                    let existing_ty = self.lookup_var_in_current_scope(&name.name).map(|v| v.ty);
+                    let val_ty = self.check_expr(value, existing_ty.as_ref(), flow);
+
+                    if let Some(expected_ty) = existing_ty {
+                        let _ = self.check_assignable(
+                            &expected_ty,
+                            &val_ty,
+                            value.span,
+                            AssignContext::AssignOrDecl,
+                        );
+                    } else {
+                        self.insert_var_in_current_scope(
+                            name.name.clone(),
+                            VarSymbol {
+                                ty: val_ty,
+                                decl_span: name.span,
+                            },
+                        );
+                    }
+                    flow.assigned.insert(name.name.clone());
+                }
+
+                AssignTarget::Index {
+                    object,
+                    index,
+                    span,
+                } => {
+                    let obj_ty = self.check_expr(object, None, flow);
+                    let idx_ty = self.check_expr(index, None, flow);
+
+                    match obj_ty {
+                        Type::List(elem_ty) => {
+                            if !idx_ty.contains_error() && idx_ty != Type::Int {
+                                self.diagnostics.push(
+                                    Diagnostic::error(
+                                        codes::E0314_INVALID_INDEX,
+                                        format!(
+                                            "el índice de una lista debe ser `int`, se recibió `{idx_ty}`"
+                                        ),
+                                    )
+                                    .with_label(index.span, "índice no entero"),
+                                );
+                            }
+                            let val_ty = self.check_expr(value, Some(&elem_ty), flow);
+                            let _ = self.check_assignable(
+                                &elem_ty,
+                                &val_ty,
+                                value.span,
+                                AssignContext::AssignOrDecl,
+                            );
+                        }
+                        Type::None => {
+                            let _ = self.check_expr(value, None, flow);
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    codes::E0311_INVALID_NONE_USE,
+                                    "no se puede indexar ni mutar `None`",
+                                )
+                                .with_label(*span, "operación no válida sobre `None`"),
+                            );
+                        }
+                        Type::Error => {
+                            let _ = self.check_expr(value, None, flow);
+                        }
+                        other => {
+                            let _ = self.check_expr(value, None, flow);
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    codes::E0304_INVALID_OPERATION,
+                                    format!(
+                                        "el tipo `{other}` no admite asignación por índice en Pyzen 0.1"
+                                    ),
+                                )
+                                .with_label(*span, "solo `list[T]` admite mutación por índice"),
+                            );
+                        }
+                    }
+                }
+            },
+
+            StmtKind::Expr(expr) => {
+                let _ = self.check_expr(expr, None, flow);
+            }
+
+            StmtKind::Return(value) => {
+                let Some(expected_ret) = self.current_fn.as_ref().map(|f| f.return_type.clone())
+                else {
+                    if let Some(expr) = value {
+                        let _ = self.check_expr(expr, None, flow);
+                    }
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E2006_RETURN_OUTSIDE_FUNCTION,
+                            "`return` solo puede usarse dentro de una función",
+                        )
+                        .with_label(stmt.span, "`return` en el nivel superior"),
+                    );
+                    flow.reachable = false;
+                    return;
+                };
+
+                match (expected_ret, value) {
+                    (Type::None, None) => {}
+                    (Type::None, Some(expr)) => {
+                        let actual = self.check_expr(expr, None, flow);
+                        if !actual.contains_error() {
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    codes::E0303_TYPE_MISMATCH_RETURN,
+                                    "una función con retorno `None` no debe devolver una expresión",
+                                )
+                                .with_label(expr.span, "usa `return` sin valor"),
+                            );
+                        }
+                    }
+                    (ret_ty, None) => {
+                        if !ret_ty.contains_error() {
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    codes::E0303_TYPE_MISMATCH_RETURN,
+                                    format!(
+                                        "se esperaba devolver un valor de tipo `{ret_ty}`, pero `return` está vacío"
+                                    ),
+                                )
+                                .with_label(stmt.span, format!("falta expresión de tipo `{ret_ty}`")),
+                            );
+                        }
+                    }
+                    (ret_ty, Some(expr)) => {
+                        let actual = self.check_expr(expr, Some(&ret_ty), flow);
+                        let _ = self.check_assignable(
+                            &ret_ty,
+                            &actual,
+                            expr.span,
+                            AssignContext::Return,
+                        );
+                    }
+                }
+
+                flow.reachable = false;
+            }
+
+            StmtKind::Pass => {}
+
+            StmtKind::Break => {
+                if self.loop_depth == 0 {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E2004_BREAK_OUTSIDE_LOOP,
+                            "`break` fuera de un bucle `while` o `for`",
+                        )
+                        .with_label(stmt.span, "`break` no permitido aquí"),
+                    );
+                }
+                flow.reachable = false;
+            }
+
+            StmtKind::Continue => {
+                if self.loop_depth == 0 {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E2005_CONTINUE_OUTSIDE_LOOP,
+                            "`continue` fuera de un bucle `while` o `for`",
+                        )
+                        .with_label(stmt.span, "`continue` no permitido aquí"),
+                    );
+                }
+                flow.reachable = false;
+            }
+
+            StmtKind::If {
+                branches,
+                else_body,
+            } => {
+                let entry_assigned = flow.assigned.clone();
+                let entry_reachable = flow.reachable;
+                let mut exit_flows = Vec::with_capacity(branches.len() + 1);
+
+                for branch in branches {
+                    let mut cond_flow = FlowState {
+                        assigned: entry_assigned.clone(),
+                        reachable: entry_reachable,
+                    };
+                    let cond_ty = self.check_expr(&branch.condition, None, &mut cond_flow);
+                    self.require_bool_condition(&cond_ty, branch.condition.span, "`if`/`elif`");
+
+                    let mut branch_flow = FlowState {
+                        assigned: entry_assigned.clone(),
+                        reachable: entry_reachable,
+                    };
+                    self.check_block(&branch.body, &mut branch_flow);
+                    exit_flows.push(branch_flow);
+                }
+
+                if let Some(else_block) = else_body {
+                    let mut else_flow = FlowState {
+                        assigned: entry_assigned,
+                        reachable: entry_reachable,
+                    };
+                    self.check_block(else_block, &mut else_flow);
+                    exit_flows.push(else_flow);
+                } else {
+                    exit_flows.push(FlowState {
+                        assigned: entry_assigned,
+                        reachable: entry_reachable,
+                    });
+                }
+
+                let continuing: Vec<&FlowState> =
+                    exit_flows.iter().filter(|f| f.reachable).collect();
+                if continuing.is_empty() {
+                    flow.reachable = false;
+                } else {
+                    flow.reachable = true;
+                    let mut intersection = continuing[0].assigned.clone();
+                    for other in &continuing[1..] {
+                        intersection.retain(|name| other.assigned.contains(name));
+                    }
+                    flow.assigned = intersection;
+                }
+            }
+
+            StmtKind::While { condition, body } => {
+                let cond_ty = self.check_expr(condition, None, flow);
+                self.require_bool_condition(&cond_ty, condition.span, "`while`");
+
+                let entry_assigned = flow.assigned.clone();
+                let mut body_flow = FlowState {
+                    assigned: entry_assigned.clone(),
+                    reachable: flow.reachable,
+                };
+                self.loop_depth += 1;
+                self.check_block(body, &mut body_flow);
+                self.loop_depth -= 1;
+
+                // Conservative flow rule: loop body might execute 0 times.
+                flow.assigned = entry_assigned;
+            }
+
+            StmtKind::For { target, iter, body } => {
+                let iter_ty = self.check_expr(iter, None, flow);
+                let elem_ty = self.resolve_iterable_element(&iter_ty, iter.span);
+
+                if self.current_fn.is_none()
+                    && let Some(func) = self.functions.get(&target.name)
+                {
+                    let fn_span = func.name_span;
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E2002_DUPLICATE_DEFINITION,
+                            format!(
+                                "la variable de bucle `{}` colisiona con una función del módulo",
+                                target.name
+                            ),
+                        )
+                        .with_label(target.span, "definición duplicada")
+                        .with_secondary_label(fn_span, "función definida aquí"),
+                    );
+                } else if let Some(existing) = self.lookup_var_in_current_scope(&target.name) {
+                    let _ = self.check_assignable(
+                        &existing.ty,
+                        &elem_ty,
+                        target.span,
+                        AssignContext::AssignOrDecl,
+                    );
+                } else {
+                    self.insert_var_in_current_scope(
+                        target.name.clone(),
+                        VarSymbol {
+                            ty: elem_ty,
+                            decl_span: target.span,
+                        },
+                    );
+                }
+
+                let entry_assigned = flow.assigned.clone();
+                let mut body_flow = FlowState {
+                    assigned: entry_assigned.clone(),
+                    reachable: flow.reachable,
+                };
+                body_flow.assigned.insert(target.name.clone());
+
+                self.loop_depth += 1;
+                self.check_block(body, &mut body_flow);
+                self.loop_depth -= 1;
+
+                // Loop body may run 0 times; induction variable is not newly assigned after loop.
+                flow.assigned = entry_assigned;
+            }
+
+            StmtKind::FuncDef { .. } => {}
+        }
+    }
+
+    fn check_expr(&mut self, expr: &Expr, expected: Option<&Type>, flow: &mut FlowState) -> Type {
+        match &expr.kind {
+            ExprKind::Int(_) => Type::Int,
+            ExprKind::Float(_) => Type::Float,
+            ExprKind::Bool(_) => Type::Bool,
+            ExprKind::Str(_) => Type::Str,
+            ExprKind::None => Type::None,
+            ExprKind::Error => Type::Error,
+
+            ExprKind::Paren(inner) => self.check_expr(inner, expected, flow),
+
+            ExprKind::Name(ident) => self.check_name_read(ident, flow),
+
+            ExprKind::Unary { op, operand } => {
+                let operand_ty = self.check_expr(operand, None, flow);
+                if operand_ty.contains_error() {
+                    return Type::Error;
+                }
+                match (op, &operand_ty) {
+                    (UnaryOp::Pos | UnaryOp::Neg, Type::Int) => Type::Int,
+                    (UnaryOp::Pos | UnaryOp::Neg, Type::Float) => Type::Float,
+                    (UnaryOp::Pos | UnaryOp::Neg, Type::None) => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0311_INVALID_NONE_USE,
+                                format!(
+                                    "no se puede aplicar el operador unario `{}` a `None`",
+                                    op.as_str()
+                                ),
+                            )
+                            .with_label(expr.span, "operación no admitida sobre `None`"),
+                        );
+                        Type::Error
+                    }
+                    (UnaryOp::Not, Type::Bool) => Type::Bool,
+                    _ => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0304_INVALID_OPERATION,
+                                format!(
+                                    "el operador unario `{}` no se admite para `{operand_ty}`",
+                                    op.as_str()
+                                ),
+                            )
+                            .with_label(expr.span, "tipo incompatible para operador unario"),
+                        );
+                        Type::Error
+                    }
+                }
+            }
+
+            ExprKind::Binary { left, op, right } => {
+                let left_ty = self.check_expr(left, None, flow);
+                let right_ty = self.check_expr(right, None, flow);
+                if left_ty.contains_error() || right_ty.contains_error() {
+                    return Type::Error;
+                }
+                if left_ty == Type::None || right_ty == Type::None {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0311_INVALID_NONE_USE,
+                            format!("no se puede usar `None` con el operador `{}`", op.as_str()),
+                        )
+                        .with_label(expr.span, "uso no válido de `None`"),
+                    );
+                    return Type::Error;
+                }
+
+                match (op, &left_ty, &right_ty) {
+                    (
+                        BinaryOp::Add
+                        | BinaryOp::Sub
+                        | BinaryOp::Mul
+                        | BinaryOp::FloorDiv
+                        | BinaryOp::Mod,
+                        Type::Int,
+                        Type::Int,
+                    ) => Type::Int,
+                    (
+                        BinaryOp::Add
+                        | BinaryOp::Sub
+                        | BinaryOp::Mul
+                        | BinaryOp::Div
+                        | BinaryOp::FloorDiv
+                        | BinaryOp::Mod,
+                        Type::Float,
+                        Type::Float,
+                    ) => Type::Float,
+                    (BinaryOp::Div, Type::Int, Type::Int) => Type::Float,
+                    (BinaryOp::Add, Type::Str, Type::Str) => Type::Str,
+                    _ => {
+                        let mut diag = Diagnostic::error(
+                            codes::E0304_INVALID_OPERATION,
+                            format!(
+                                "operación `{}` no admitida entre `{left_ty}` y `{right_ty}`",
+                                op.as_str()
+                            ),
+                        )
+                        .with_label(expr.span, "tipos incompatibles para esta operación");
+
+                        if matches!(
+                            (&left_ty, &right_ty),
+                            (Type::Int, Type::Float) | (Type::Float, Type::Int)
+                        ) {
+                            diag = diag.with_help(
+                                "Pyzen no realiza conversiones implícitas; usa `float(...)` explícitamente",
+                            );
+                        }
+                        self.diagnostics.push(diag);
+                        Type::Error
+                    }
+                }
+            }
+
+            ExprKind::BoolOp { left, op, right } => {
+                let left_ty = self.check_expr(left, None, flow);
+                let right_ty = self.check_expr(right, None, flow);
+                if left_ty.contains_error() || right_ty.contains_error() {
+                    return Type::Bool;
+                }
+                if left_ty != Type::Bool || right_ty != Type::Bool {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0304_INVALID_OPERATION,
+                            format!(
+                                "el operador `{}` requiere operandos `bool`, se recibió `{left_ty}` y `{right_ty}`",
+                                op.as_str()
+                            ),
+                        )
+                        .with_label(expr.span, "se esperaban valores `bool`"),
+                    );
+                    return Type::Error;
+                }
+                Type::Bool
+            }
+
+            ExprKind::Compare { left, op, right } => {
+                let left_ty = self.check_expr(left, None, flow);
+                let right_ty = self.check_expr(right, None, flow);
+                if left_ty.contains_error() || right_ty.contains_error() {
+                    return Type::Bool;
+                }
+
+                if left_ty == Type::None || right_ty == Type::None {
+                    if matches!(op, CmpOp::Eq | CmpOp::NotEq)
+                        && left_ty == Type::None
+                        && right_ty == Type::None
+                    {
+                        return Type::Bool;
+                    }
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0311_INVALID_NONE_USE,
+                            format!(
+                                "comparación `{}` no válida con `None` (`{left_ty}` y `{right_ty}`)",
+                                op.as_str()
+                            ),
+                        )
+                        .with_label(expr.span, "`None` solo admite `==` y `!=` frente a `None`"),
+                    );
+                    return Type::Error;
+                }
+
+                if left_ty != right_ty {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0304_INVALID_OPERATION,
+                            format!(
+                                "no se pueden comparar valores de tipos distintos: `{left_ty}` y `{right_ty}`"
+                            ),
+                        )
+                        .with_label(expr.span, "ambos operandos deben tener el mismo tipo"),
+                    );
+                    return Type::Error;
+                }
+
+                match (op, &left_ty) {
+                    (
+                        CmpOp::Eq | CmpOp::NotEq,
+                        Type::Int | Type::Float | Type::Bool | Type::Str,
+                    ) => Type::Bool,
+                    (
+                        CmpOp::Lt | CmpOp::LtEq | CmpOp::Gt | CmpOp::GtEq,
+                        Type::Int | Type::Float | Type::Str,
+                    ) => Type::Bool,
+                    (_, Type::List(_) | Type::Tuple(_) | Type::Range) => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0317_INVALID_COMPARISON,
+                                format!(
+                                    "la comparación `{}` no está admitida para `{left_ty}` en Pyzen 0.1",
+                                    op.as_str()
+                                ),
+                            )
+                            .with_label(expr.span, "comparación estructural no admitida"),
+                        );
+                        Type::Error
+                    }
+                    (CmpOp::Lt | CmpOp::LtEq | CmpOp::Gt | CmpOp::GtEq, Type::Bool) => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0304_INVALID_OPERATION,
+                                format!(
+                                    "el operador `{}` no está admitido para `bool`",
+                                    op.as_str()
+                                ),
+                            )
+                            .with_label(expr.span, "ordenación de booleanos no permitida"),
+                        );
+                        Type::Error
+                    }
+                    _ => Type::Error,
+                }
+            }
+
+            ExprKind::Call { callee, args } => self.check_call(callee, args, expr.span, flow),
+
+            ExprKind::Index { object, index } => {
+                let obj_ty = self.check_expr(object, None, flow);
+                let idx_ty = self.check_expr(index, None, flow);
+                if obj_ty.contains_error() {
+                    return Type::Error;
+                }
+
+                match obj_ty {
+                    Type::List(elem_ty) => {
+                        if !idx_ty.contains_error() && idx_ty != Type::Int {
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    codes::E0314_INVALID_INDEX,
+                                    format!(
+                                        "el índice de una lista debe ser `int`, se recibió `{idx_ty}`"
+                                    ),
+                                )
+                                .with_label(index.span, "se esperaba un índice `int`"),
+                            );
+                        }
+                        *elem_ty
+                    }
+                    Type::Tuple(elems) => {
+                        if !idx_ty.contains_error() && idx_ty != Type::Int {
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    codes::E0314_INVALID_INDEX,
+                                    format!(
+                                        "el índice de una tupla debe ser un literal entero, se recibió `{idx_ty}`"
+                                    ),
+                                )
+                                .with_label(index.span, "índice de tupla no válido"),
+                            );
+                            return Type::Error;
+                        }
+
+                        match index.kind {
+                            ExprKind::Int(k) if k >= 0 => {
+                                let Ok(pos) = usize::try_from(k) else {
+                                    self.diagnostics.push(
+                                        Diagnostic::error(
+                                            codes::E0314_INVALID_INDEX,
+                                            "índice de tupla fuera de rango",
+                                        )
+                                        .with_label(index.span, "índice fuera de rango"),
+                                    );
+                                    return Type::Error;
+                                };
+                                if let Some(elem_ty) = elems.get(pos) {
+                                    elem_ty.clone()
+                                } else {
+                                    self.diagnostics.push(
+                                        Diagnostic::error(
+                                            codes::E0314_INVALID_INDEX,
+                                            format!(
+                                                "índice de tupla `{pos}` fuera de rango para longitud {}",
+                                                elems.len()
+                                            ),
+                                        )
+                                        .with_label(index.span, "índice fuera de rango"),
+                                    );
+                                    Type::Error
+                                }
+                            }
+                            _ => {
+                                self.diagnostics.push(
+                                    Diagnostic::error(
+                                        codes::E0314_INVALID_INDEX,
+                                        "las tuplas solo pueden indexarse con un literal entero no negativo",
+                                    )
+                                    .with_label(
+                                        index.span,
+                                        "se requiere una constante literal como `0`, `1`, ...",
+                                    ),
+                                );
+                                Type::Error
+                            }
+                        }
+                    }
+                    Type::None => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0311_INVALID_NONE_USE,
+                                "no se puede indexar un valor de tipo `None`",
+                            )
+                            .with_label(expr.span, "indexación sobre `None`"),
+                        );
+                        Type::Error
+                    }
+                    other => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0304_INVALID_OPERATION,
+                                format!("el tipo `{other}` no admite indexación en Pyzen 0.1"),
+                            )
+                            .with_label(expr.span, "tipo no indexable"),
+                        );
+                        Type::Error
+                    }
+                }
+            }
+
+            ExprKind::List(items) => {
+                let expected_elem = match expected {
+                    Some(Type::List(inner)) => Some(inner.as_ref()),
+                    _ => None,
+                };
+
+                if items.is_empty() {
+                    if let Some(elem_ty) = expected_elem {
+                        return Type::List(Box::new(elem_ty.clone()));
+                    }
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0315_EMPTY_LIST_TYPE,
+                            "no se puede inferir el tipo de una lista vacía `[]`",
+                        )
+                        .with_label(
+                            expr.span,
+                            "añade una anotación de tipo explícita como `xs: list[int] = []`",
+                        ),
+                    );
+                    return Type::Error;
+                }
+
+                let mut first_ty: Option<Type> = None;
+                let mut mismatch = false;
+
+                for item in items {
+                    let item_ty = self.check_expr(item, expected_elem, flow);
+                    if item_ty.contains_error() {
+                        mismatch = true;
+                        continue;
+                    }
+                    if let Some(ref base_ty) = first_ty {
+                        if &item_ty != base_ty {
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    codes::E0312_LIST_ELEMENT_MISMATCH,
+                                    format!(
+                                        "todos los elementos de una lista deben tener el mismo tipo: se esperaba `{base_ty}`, se encontró `{item_ty}`"
+                                    ),
+                                )
+                                .with_label(item.span, format!("elemento de tipo `{item_ty}`")),
+                            );
+                            mismatch = true;
+                        }
+                    } else {
+                        first_ty = Some(item_ty);
+                    }
+                }
+
+                if mismatch {
+                    Type::Error
+                } else {
+                    Type::List(Box::new(first_ty.unwrap_or(Type::Error)))
+                }
+            }
+
+            ExprKind::Tuple(items) => {
+                let expected_elems = match expected {
+                    Some(Type::Tuple(ts)) if ts.len() == items.len() => Some(ts.as_slice()),
+                    _ => None,
+                };
+
+                let mut elem_types = Vec::with_capacity(items.len());
+                for (idx, item) in items.iter().enumerate() {
+                    let item_expected = expected_elems.and_then(|ts| ts.get(idx));
+                    let ty = self.check_expr(item, item_expected, flow);
+                    elem_types.push(ty);
+                }
+
+                if elem_types.iter().any(Type::contains_error) {
+                    Type::Error
+                } else {
+                    Type::Tuple(elem_types)
+                }
+            }
+        }
+    }
+
+    fn check_name_read(&mut self, ident: &Ident, flow: &FlowState) -> Type {
+        if let Some(ref mut fn_ctx) = self.current_fn {
+            if let Some(sym) = fn_ctx.locals.get(&ident.name) {
+                let ty = sym.ty.clone();
+                if !flow.assigned.contains(&ident.name) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E2003_UNBOUND_VARIABLE,
+                            format!(
+                                "la variable local `{}` se usa antes de tener un valor asignado",
+                                ident.name
+                            ),
+                        )
+                        .with_label(ident.span, "variable no inicializada en todos los caminos"),
+                    );
+                    return Type::Error;
+                }
+                return ty;
+            }
+
+            if fn_ctx.precollected_locals.contains(&ident.name) {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E2003_UNBOUND_VARIABLE,
+                        format!(
+                            "la variable local `{}` se lee antes de su asignación en esta función",
+                            ident.name
+                        ),
+                    )
+                    .with_label(
+                        ident.span,
+                        "asignada más adelante en el ámbito de la función",
+                    ),
+                );
+                return Type::Error;
+            }
+
+            if let Some(mod_sym) = self.module_vars.get(&ident.name) {
+                let ty = mod_sym.ty.clone();
+                fn_ctx.direct_global_reads.insert(ident.name.clone());
+                if !self.module_end_assigned.contains(&ident.name) {
+                    self.unassigned_globals_reported.insert(ident.name.clone());
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E2003_UNBOUND_VARIABLE,
+                            format!(
+                                "la variable global `{}` no está definidamente asignada en el módulo",
+                                ident.name
+                            ),
+                        )
+                        .with_label(ident.span, "lectura de variable global sin valor garantizado"),
+                    );
+                    return Type::Error;
+                }
+                return ty;
+            }
+        } else if let Some(mod_sym) = self.module_vars.get(&ident.name) {
+            let ty = mod_sym.ty.clone();
+            if !flow.assigned.contains(&ident.name) {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E2003_UNBOUND_VARIABLE,
+                        format!(
+                            "la variable `{}` se usa antes de tener un valor asignado",
+                            ident.name
+                        ),
+                    )
+                    .with_label(ident.span, "variable no inicializada en todos los caminos"),
+                );
+                return Type::Error;
+            }
+            return ty;
+        }
+
+        if self.functions.contains_key(&ident.name) || Builtin::from_name(&ident.name).is_some() {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E2008_INVALID_SCOPE,
+                    format!(
+                        "`{}` es una función y las funciones no pueden usarse como valores en Pyzen 0.1",
+                        ident.name
+                    ),
+                )
+                .with_label(ident.span, "llama a la función con `(...)`"),
+            );
+            return Type::Error;
+        }
+
+        self.diagnostics.push(
+            Diagnostic::error(
+                codes::E2001_UNDEFINED_NAME,
+                format!("nombre `{}` no definido", ident.name),
+            )
+            .with_label(ident.span, "variable desconocida en este ámbito"),
+        );
+        Type::Error
+    }
+
+    fn check_call(
+        &mut self,
+        callee: &Ident,
+        args: &[Expr],
+        call_span: Span,
+        flow: &mut FlowState,
+    ) -> Type {
+        // 1. Check if shadowed by a local or module variable (`E0308_NOT_CALLABLE`).
+        let shadowed_var = if let Some(ref fn_ctx) = self.current_fn {
+            fn_ctx.locals.contains_key(&callee.name)
+                || fn_ctx.precollected_locals.contains(&callee.name)
+                || self.module_vars.contains_key(&callee.name)
+        } else {
+            self.module_vars.contains_key(&callee.name)
+        };
+
+        if shadowed_var {
+            for arg in args {
+                let _ = self.check_expr(arg, None, flow);
+            }
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E0308_NOT_CALLABLE,
+                    format!(
+                        "`{}` es una variable, no una función invocable",
+                        callee.name
+                    ),
+                )
+                .with_label(callee.span, "este nombre no se puede llamar"),
+            );
+            return Type::Error;
+        }
+
+        // 2. Check module-defined user functions.
+        if let Some(sig) = self.functions.get(&callee.name).cloned() {
+            if let Some(ref mut fn_ctx) = self.current_fn {
+                fn_ctx.direct_calls.insert(sig.name.clone());
+            } else {
+                self.top_level_calls.push(TopLevelCallSite {
+                    callee: sig.name.clone(),
+                    span: call_span,
+                    assigned_globals: flow.assigned.clone(),
+                });
+            }
+
+            if args.len() != sig.params.len() {
+                for arg in args {
+                    let _ = self.check_expr(arg, None, flow);
+                }
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E0309_WRONG_ARITY,
+                        format!(
+                            "la función `{}` esperaba {} argumento(s), pero recibió {}",
+                            sig.name,
+                            sig.params.len(),
+                            args.len()
+                        ),
+                    )
+                    .with_label(call_span, "número de argumentos incorrecto"),
+                );
+                return sig.return_type;
+            }
+
+            for (arg_expr, (_, param_ty)) in args.iter().zip(sig.params.iter()) {
+                let actual_ty = self.check_expr(arg_expr, Some(param_ty), flow);
+                let _ = self.check_assignable(
+                    param_ty,
+                    &actual_ty,
+                    arg_expr.span,
+                    AssignContext::Argument,
+                );
+            }
+            return sig.return_type;
+        }
+
+        // 3. Check builtin functions.
+        if let Some(builtin) = Builtin::from_name(&callee.name) {
+            return self.check_builtin_call(builtin, args, call_span, flow);
+        }
+
+        // 4. Unknown function name.
+        for arg in args {
+            let _ = self.check_expr(arg, None, flow);
+        }
+        self.diagnostics.push(
+            Diagnostic::error(
+                codes::E2001_UNDEFINED_NAME,
+                format!("función `{}` no definida", callee.name),
+            )
+            .with_label(callee.span, "no existe ninguna función con este nombre"),
+        );
+        Type::Error
+    }
+
+    fn check_builtin_call(
+        &mut self,
+        builtin: Builtin,
+        args: &[Expr],
+        call_span: Span,
+        flow: &mut FlowState,
+    ) -> Type {
+        let arg_types: Vec<Type> = args
+            .iter()
+            .map(|arg| self.check_expr(arg, None, flow))
+            .collect();
+
+        match builtin {
+            Builtin::Bool => {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E0307_INVALID_CONVERSION,
+                        "la conversión `bool(...)` no está admitida en Pyzen 0.1",
+                    )
+                    .with_label(call_span, "usa una comparación explícita como `x != 0`"),
+                );
+                Type::Error
+            }
+
+            Builtin::Input => {
+                if !args.is_empty() {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0309_WRONG_ARITY,
+                            "`input()` no acepta argumentos en Pyzen 0.1",
+                        )
+                        .with_label(call_span, "llama a `input()` sin argumentos"),
+                    );
+                }
+                Type::Str
+            }
+
+            Builtin::Print => {
+                if args.len() != 1 {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0309_WRONG_ARITY,
+                            format!(
+                                "`print` espera exactamente 1 argumento en Pyzen 0.1, recibió {}",
+                                args.len()
+                            ),
+                        )
+                        .with_label(call_span, "número de argumentos incorrecto"),
+                    );
+                    return Type::None;
+                }
+                let ty = &arg_types[0];
+                if !ty.contains_error()
+                    && !matches!(ty, Type::Int | Type::Float | Type::Bool | Type::Str)
+                {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                            format!("`print` no admite argumentos de tipo `{ty}` en Pyzen 0.1"),
+                        )
+                        .with_label(
+                            args[0].span,
+                            "solo se admite `int`, `float`, `bool` o `str`",
+                        ),
+                    );
+                }
+                Type::None
+            }
+
+            Builtin::Len => {
+                if args.len() != 1 {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0309_WRONG_ARITY,
+                            format!(
+                                "`len` espera exactamente 1 argumento, recibió {}",
+                                args.len()
+                            ),
+                        )
+                        .with_label(call_span, "número de argumentos incorrecto"),
+                    );
+                    return Type::Int;
+                }
+                let ty = &arg_types[0];
+                if !ty.contains_error() && !matches!(ty, Type::Str | Type::List(_) | Type::Tuple(_))
+                {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                            format!("`len` no admite valores de tipo `{ty}`"),
+                        )
+                        .with_label(args[0].span, "se esperaba `str`, `list[T]` o `tuple[...]`"),
+                    );
+                }
+                Type::Int
+            }
+
+            Builtin::Range => {
+                if args.is_empty() || args.len() > 3 {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0309_WRONG_ARITY,
+                            format!(
+                                "`range` acepta de 1 a 3 argumentos enteros, recibió {}",
+                                args.len()
+                            ),
+                        )
+                        .with_label(
+                            call_span,
+                            "usa `range(stop)`, `range(start, stop)` o `range(start, stop, step)`",
+                        ),
+                    );
+                    return Type::Range;
+                }
+                for (arg_expr, ty) in args.iter().zip(arg_types.iter()) {
+                    if !ty.contains_error() && *ty != Type::Int {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                                format!(
+                                    "los argumentos de `range` deben ser `int`, se recibió `{ty}`"
+                                ),
+                            )
+                            .with_label(arg_expr.span, "se esperaba `int`"),
+                        );
+                    }
+                }
+                Type::Range
+            }
+
+            Builtin::Int => {
+                if args.len() != 1 {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0309_WRONG_ARITY,
+                            format!(
+                                "`int` espera exactamente 1 argumento, recibió {}",
+                                args.len()
+                            ),
+                        )
+                        .with_label(call_span, "número de argumentos incorrecto"),
+                    );
+                    return Type::Int;
+                }
+                let ty = &arg_types[0];
+                if !ty.contains_error() && !matches!(ty, Type::Int | Type::Float) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0307_INVALID_CONVERSION,
+                            format!("no se admite convertir `{ty}` a `int` en Pyzen 0.1"),
+                        )
+                        .with_label(args[0].span, "conversión no admitida"),
+                    );
+                }
+                Type::Int
+            }
+
+            Builtin::Float => {
+                if args.len() != 1 {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0309_WRONG_ARITY,
+                            format!(
+                                "`float` espera exactamente 1 argumento, recibió {}",
+                                args.len()
+                            ),
+                        )
+                        .with_label(call_span, "número de argumentos incorrecto"),
+                    );
+                    return Type::Float;
+                }
+                let ty = &arg_types[0];
+                if !ty.contains_error() && !matches!(ty, Type::Int | Type::Float) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0307_INVALID_CONVERSION,
+                            format!("no se admite convertir `{ty}` a `float` en Pyzen 0.1"),
+                        )
+                        .with_label(args[0].span, "conversión no admitida"),
+                    );
+                }
+                Type::Float
+            }
+
+            Builtin::Str => {
+                if args.len() != 1 {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0309_WRONG_ARITY,
+                            format!(
+                                "`str` espera exactamente 1 argumento, recibió {}",
+                                args.len()
+                            ),
+                        )
+                        .with_label(call_span, "número de argumentos incorrecto"),
+                    );
+                    return Type::Str;
+                }
+                let ty = &arg_types[0];
+                if !ty.contains_error()
+                    && !matches!(ty, Type::Int | Type::Float | Type::Bool | Type::Str)
+                {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0307_INVALID_CONVERSION,
+                            format!("no se admite convertir `{ty}` a `str` en Pyzen 0.1"),
+                        )
+                        .with_label(args[0].span, "conversión no admitida"),
+                    );
+                }
+                Type::Str
+            }
+        }
+    }
+
+    fn resolve_iterable_element(&mut self, iter_ty: &Type, span: Span) -> Type {
+        if iter_ty.contains_error() {
+            return Type::Error;
+        }
+        match iter_ty {
+            Type::Range => Type::Int,
+            Type::List(elem) => (**elem).clone(),
+            Type::Tuple(elems) => {
+                let Some(first) = elems.first() else {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0313_TUPLE_MISMATCH,
+                            "no se puede iterar sobre una tupla vacía `tuple[]`",
+                        )
+                        .with_label(span, "la tupla vacía no tiene tipo de elemento"),
+                    );
+                    return Type::Error;
+                };
+                if elems.iter().all(|t| t == first) {
+                    first.clone()
+                } else {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0313_TUPLE_MISMATCH,
+                            format!(
+                                "no se puede iterar sobre una tupla heterogénea `{iter_ty}` en Pyzen 0.1"
+                            ),
+                        )
+                        .with_label(
+                            span,
+                            "todos los elementos de una tupla iterada deben tener el mismo tipo",
+                        ),
+                    );
+                    Type::Error
+                }
+            }
+            other => {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E0316_NOT_ITERABLE,
+                        format!("el tipo `{other}` no es iterable en un bucle `for`"),
+                    )
+                    .with_label(
+                        span,
+                        "solo se puede iterar sobre `range`, `list[T]` o tuplas homogéneas",
+                    ),
+                );
+                Type::Error
+            }
+        }
+    }
+
+    fn require_bool_condition(&mut self, cond_ty: &Type, span: Span, construct: &str) {
+        if !cond_ty.contains_error() && *cond_ty != Type::Bool {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E0305_NON_BOOL_CONDITION,
+                    format!("la condición de {construct} debe ser `bool`, se recibió `{cond_ty}`"),
+                )
+                .with_label(
+                    span,
+                    "Pyzen no convierte valores a `bool` de forma implícita",
+                ),
+            );
+        }
+    }
+
+    fn check_assignable(
+        &mut self,
+        expected: &Type,
+        actual: &Type,
+        span: Span,
+        context: AssignContext,
+    ) -> bool {
+        if expected.contains_error() || actual.contains_error() {
+            return true;
+        }
+        if expected == actual {
+            return true;
+        }
+
+        match context {
+            AssignContext::AssignOrDecl => {
+                if matches!((expected, actual), (Type::Tuple(_), Type::Tuple(_))) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0313_TUPLE_MISMATCH,
+                            format!(
+                                "tupla incompatible: se esperaba `{expected}`, se recibió `{actual}`"
+                            ),
+                        )
+                        .with_label(span, format!("se esperaba `{expected}`")),
+                    );
+                } else {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0301_TYPE_MISMATCH_ASSIGNMENT,
+                            format!(
+                                "tipo incompatible en la asignación: se esperaba `{expected}`, se recibió `{actual}`"
+                            ),
+                        )
+                        .with_label(
+                            span,
+                            format!("se esperaba `{expected}`, se recibió `{actual}`"),
+                        ),
+                    );
+                }
+            }
+            AssignContext::Argument => {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                        format!(
+                            "tipo de argumento incompatible: se esperaba `{expected}`, se recibió `{actual}`"
+                        ),
+                    )
+                    .with_label(
+                        span,
+                        format!("se esperaba `{expected}`, se recibió `{actual}`"),
+                    ),
+                );
+            }
+            AssignContext::Return => {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E0303_TYPE_MISMATCH_RETURN,
+                        format!(
+                            "tipo de retorno incompatible: se esperaba `{expected}`, se recibió `{actual}`"
+                        ),
+                    )
+                    .with_label(
+                        span,
+                        format!("se esperaba `{expected}`, se recibió `{actual}`"),
+                    ),
+                );
+            }
+        }
+        false
+    }
+
+    fn resolve_type(&mut self, ty_expr: &TypeExpr) -> Type {
+        match &ty_expr.kind {
+            TypeExprKind::None => Type::None,
+            TypeExprKind::Error => Type::Error,
+            TypeExprKind::List(inner) => {
+                let elem = self.resolve_type(inner);
+                if elem.is_error() {
+                    Type::Error
+                } else {
+                    Type::List(Box::new(elem))
+                }
+            }
+            TypeExprKind::Tuple(items) => {
+                let resolved: Vec<Type> = items.iter().map(|t| self.resolve_type(t)).collect();
+                if resolved.iter().any(Type::is_error) {
+                    Type::Error
+                } else {
+                    Type::Tuple(resolved)
+                }
+            }
+            TypeExprKind::Named(ident) => match ident.name.as_str() {
+                "int" => Type::Int,
+                "float" => Type::Float,
+                "bool" => Type::Bool,
+                "str" => Type::Str,
+                "range" => Type::Range,
+                other => {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0306_UNKNOWN_TYPE,
+                            format!("tipo desconocido `{other}`"),
+                        )
+                        .with_label(
+                            ident.span,
+                            "los tipos admitidos son `int`, `float`, `bool`, `str`, `None`, `range`, `list[T]` y `tuple[...]`",
+                        ),
+                    );
+                    Type::Error
+                }
+            },
+        }
+    }
+
+    fn existing_binding_in_current_scope(&self, name: &str) -> Option<Span> {
+        if let Some(ref fn_ctx) = self.current_fn {
+            fn_ctx.locals.get(name).map(|v| v.decl_span)
+        } else {
+            self.module_vars
+                .get(name)
+                .map(|v| v.decl_span)
+                .or_else(|| self.functions.get(name).map(|f| f.name_span))
+        }
+    }
+
+    fn lookup_var_in_current_scope(&self, name: &str) -> Option<VarSymbol> {
+        if let Some(ref fn_ctx) = self.current_fn {
+            fn_ctx.locals.get(name).cloned()
+        } else {
+            self.module_vars.get(name).cloned()
+        }
+    }
+
+    fn insert_var_in_current_scope(&mut self, name: String, symbol: VarSymbol) {
+        if let Some(ref mut fn_ctx) = self.current_fn {
+            fn_ctx.locals.insert(name, symbol);
+        } else {
+            self.module_vars.insert(name, symbol);
+        }
+    }
+
+    fn emit_unreachable(&mut self, span: Span) {
+        self.diagnostics.push(
+            Diagnostic::warning(codes::W2001_UNREACHABLE_CODE, "código inalcanzable").with_label(
+                span,
+                "esta instrucción nunca se ejecutará tras `return`, `break` o `continue`",
+            ),
+        );
+    }
+}
+
+fn collect_assigned_names_in_block(block: &Block, names: &mut BTreeSet<String>) {
+    for stmt in &block.statements {
+        match &stmt.kind {
+            StmtKind::VarDecl { name, .. } => {
+                names.insert(name.name.clone());
+            }
+            StmtKind::Assign {
+                target: AssignTarget::Name(name),
+                ..
+            } => {
+                names.insert(name.name.clone());
+            }
+            StmtKind::If {
+                branches,
+                else_body,
+            } => {
+                for branch in branches {
+                    collect_assigned_names_in_block(&branch.body, names);
+                }
+                if let Some(else_block) = else_body {
+                    collect_assigned_names_in_block(else_block, names);
+                }
+            }
+            StmtKind::While { body, .. } => {
+                collect_assigned_names_in_block(body, names);
+            }
+            StmtKind::For { target, body, .. } => {
+                names.insert(target.name.clone());
+                collect_assigned_names_in_block(body, names);
+            }
+            _ => {}
+        }
+    }
+}

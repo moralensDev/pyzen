@@ -35,5 +35,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pyzen-sema"
+version = "0.1.0"
+dependencies = [
+ "pyzen-ast",
+ "pyzen-diagnostics",
+ "pyzen-parser",
+ "pyzen-source",
+]
+
+[[package]]
 name = "pyzen-source"
 version = "0.1.0"
