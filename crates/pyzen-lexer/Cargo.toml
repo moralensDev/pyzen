@@ -1,0 +1,15 @@
+[package]
+name = "pyzen-lexer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Lexical analyzer and indentation tracker for the Pyzen compiler"
+
+[dependencies]
+pyzen-source.workspace = true
+pyzen-diagnostics.workspace = true
+
+[lints]
+workspace = true

@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/pyzen-source",
     "crates/pyzen-diagnostics",
+    "crates/pyzen-lexer",
 ]
 
 [workspace.package]
@@ -15,6 +16,7 @@ authors = ["Pyzen contributors"]
 [workspace.dependencies]
 pyzen-source = { path = "crates/pyzen-source" }
 pyzen-diagnostics = { path = "crates/pyzen-diagnostics" }
+pyzen-lexer = { path = "crates/pyzen-lexer" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
