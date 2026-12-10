@@ -4,10 +4,12 @@
 
 Las pruebas implementadas viven en cada crate:
 
-- `crates/pyzen-source/src/` (pruebas unitarias de módulos).
-- `crates/pyzen-source/tests/` (pruebas de integración de la API).
-- `crates/pyzen-diagnostics/src/` (pruebas unitarias de módulos).
-- `crates/pyzen-diagnostics/tests/` (pruebas de integración del renderizado).
+- `crates/pyzen-source/src/` y `tests/` (spans, líneas UTF-8 y `CRLF`).
+- `crates/pyzen-diagnostics/src/` y `tests/` (códigos estables y renderizado).
+- `crates/pyzen-lexer/src/` y `tests/` (tokens, literales, indentación y errores léxicos).
+- `crates/pyzen-ast/src/` (nodos sintácticos y operadores).
+- `crates/pyzen-parser/src/` y `tests/` (precedencia, bloques, asignación indexada y recuperación).
+- `crates/pyzen-sema/src/` y `tests/examples_harness.rs` (tipos, ámbitos, globales, flujo y validación completa de `examples/`).
 
 Este directorio `tests/` de la raíz se reserva para:
 
@@ -87,8 +89,9 @@ Los ejemplos de `examples/` son la primera fuente de fixtures:
 - `examples/invalid/` debe fallar con los códigos de `cases.toml`.
 - `examples/runtime/` debe fallar en ejecución con los códigos de `cases.toml`.
 
-Un futuro harness deberá validar los manifiestos y detectar casos huérfanos o
-sin código esperado.
+`crates/pyzen-sema/tests/examples_harness.rs` valida automáticamente todos los
+manifiestos, comprueba la coherencia con los encabezados `# Esperado:` y
+detecta archivos huérfanos en `examples/invalid/`.
 
 ## 5. Reglas
 

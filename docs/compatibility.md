@@ -1,8 +1,8 @@
 # Compatibilidad con Python
 
-**Estado:** documento de especificación. Ninguna construcción del lenguaje está
-implementada todavía; el estado de implementación se indica en la última
-columna.
+**Estado:** el análisis léxico, sintáctico y de tipos (Fases 3-5) está
+implementado y probado para todas las construcciones de 0.1; la generación de
+código nativo y ejecución (Fases 6-8) está pendiente.
 
 ## 1. Objetivo de compatibilidad
 
@@ -27,39 +27,41 @@ Pyzen es un lenguaje nuevo, no un modo de Python.
 | **Excluido** | No se admite en 0.1 |
 | **Diferente** | Se admite con semántica distinta de Python |
 
-En esta entrega, **ninguna característica del lenguaje está implementada**,
-porque no existe lexer, parser, tipos, IR ni backend. La columna de
-implementación se actualizará en cada fase.
+En esta entrega, todas las construcciones especificadas de 0.1 cuentan con
+**verificación estática completa en el frontend** (`Frontend (Fases 3-5)`). Se
+marcarán como **Implementado** de extremo a extremo cuando generen y ejecuten
+código nativo en las Fases 7-8.
 
 ## 3. Construcciones admitidas
 
 | Construcción | Estado | Implementado |
 | --- | --- | --- |
-| Literales enteros decimales/hex/oct/bin | Especificado | No |
-| Literales flotantes | Especificado | No |
-| Booleanos `True`/`False` | Especificado | No |
-| Cadenas de una línea | Especificado | No |
-| `None` | Especificado | No |
-| Variables con anotación | Especificado | No |
-| Variables con tipo inferido en la primera asignación | Especificado | No |
-| Asignación y reasignación con tipo fijo | Especificado | No |
-| Operadores `+ - * / // %` | Especificado | No |
-| Comparaciones `== != < <= > >=` | Especificado | No |
-| Operadores `and`, `or`, `not` | Especificado | No |
-| `if` / `elif` / `else` | Especificado | No |
-| `while` | Especificado | No |
-| `for` sobre `range`, listas y tuplas homogéneas | Especificado | No |
-| `break`, `continue`, `pass` | Especificado | No |
-| Funciones con parámetros y retorno tipados | Especificado | No |
-| Recursión | Especificado | No |
-| Referencias hacia adelante entre funciones | Especificado | No |
+| Literales enteros decimales/hex/oct/bin | Especificado | Frontend (Fases 3-5) |
+| Literales flotantes | Especificado | Frontend (Fases 3-5) |
+| Booleanos `True`/`False` | Especificado | Frontend (Fases 3-5) |
+| Cadenas de una línea | Especificado | Frontend (Fases 3-5) |
+| `None` | Especificado | Frontend (Fases 3-5) |
+| Variables con anotación | Especificado | Frontend (Fases 3-5) |
+| Variables con tipo inferido en la primera asignación | Especificado | Frontend (Fases 3-5) |
+| Asignación y reasignación con tipo fijo | Especificado | Frontend (Fases 3-5) |
+| Operadores `+ - * / // %` | Especificado | Frontend (Fases 3-5) |
+| Comparaciones `== != < <= > >=` | Especificado | Frontend (Fases 3-5) |
+| Operadores `and`, `or`, `not` | Especificado | Frontend (Fases 3-5) |
+| `if` / `elif` / `else` | Especificado | Frontend (Fases 3-5) |
+| `while` | Especificado | Frontend (Fases 3-5) |
+| `for` sobre `range`, listas y tuplas homogéneas | Especificado | Frontend (Fases 3-5) |
+| `break`, `continue`, `pass` | Especificado | Frontend (Fases 3-5) |
+| Funciones con parámetros y retorno tipados | Especificado | Frontend (Fases 3-5) |
+| Lectura segura de variables globales en funciones | Especificado | Frontend (Fases 3-5) |
+| Recursión | Especificado | Frontend (Fases 3-5) |
+| Referencias hacia adelante entre funciones | Especificado | Frontend (Fases 3-5) |
 | Listas homogéneas mutables por índice (`xs[i] = v`) | Especificado | Frontend (Fases 3-5) |
-| Tuplas heterogéneas inmutables | Especificado | No |
-| Cadenas inmutables | Especificado | No |
-| `print`, `len`, `range`, `int`, `float`, `str`, `input` | Especificado | No |
-| Comentarios de línea | Especificado | No |
-| Indentación con espacios o tabuladores | Especificado | No |
-| Continuación implícita dentro de corchetes | Especificado | No |
+| Tuplas heterogéneas inmutables | Especificado | Frontend (Fases 3-5) |
+| Cadenas inmutables | Especificado | Frontend (Fases 3-5) |
+| `print`, `len`, `range`, `int`, `float`, `str`, `input` | Especificado | Frontend (Fases 3-5) |
+| Comentarios de línea | Especificado | Frontend (Fases 3-5) |
+| Indentación con espacios o tabuladores | Especificado | Frontend (Fases 3-5) |
+| Continuación implícita dentro de corchetes | Especificado | Frontend (Fases 3-5) |
 
 ## 4. Diferencias intencionales
 

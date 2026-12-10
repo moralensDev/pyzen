@@ -1,7 +1,7 @@
 # Sistema de diagnósticos de Pyzen
 
-**Estado:** modelo y renderizado implementados en `pyzen-diagnostics`; la
-integración con lexer, parser y análisis semántico está pendiente.
+**Estado:** modelo y renderizado implementados en `pyzen-diagnostics` e
+integrados en `pyzen-lexer`, `pyzen-parser` y `pyzen-sema`.
 
 ## 1. Objetivos
 
@@ -249,10 +249,11 @@ Implementado:
 - Soporte de etiquetas primarias y secundarias.
 - Soporte de notas y ayudas.
 - Pruebas unitarias y de integración.
+- Integración completa con `pyzen-lexer`, `pyzen-parser` y `pyzen-sema` validada
+  contra los 64 casos de `examples/invalid/cases.toml`.
 
-Pendiente:
+Pendiente (fases de CLI y editores):
 
-- Integración con lexer, parser y semántica.
 - Serialización JSON.
 - Colores.
 - Etiquetas multilínea completas.
