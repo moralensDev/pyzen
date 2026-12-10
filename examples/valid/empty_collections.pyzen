@@ -1,0 +1,6 @@
+# Lista vacía con tipo esperado y tupla de un elemento.
+vacia: list[int] = []
+uno: tuple[int] = (1,)
+
+print(len(vacia))
+print(uno[0])

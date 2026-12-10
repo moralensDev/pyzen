@@ -1,0 +1,30 @@
+# Manifest de casos de error en tiempo de ejecución.
+
+[[case]]
+path = "division_by_zero.pyzen"
+codes = ["E6001"]
+
+[[case]]
+path = "float_division_by_zero.pyzen"
+codes = ["E6001"]
+
+[[case]]
+path = "index_out_of_bounds.pyzen"
+codes = ["E6003"]
+
+[[case]]
+path = "int_float_overflow.pyzen"
+codes = ["E6002"]
+
+[[case]]
+path = "integer_overflow.pyzen"
+codes = ["E6002"]
+
+[[case]]
+path = "modulo_by_zero.pyzen"
+codes = ["E6001"]
+
+[[case]]
+path = "negative_index.pyzen"
+codes = ["E6003"]
+

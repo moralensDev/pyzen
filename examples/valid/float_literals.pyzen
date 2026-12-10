@@ -1,0 +1,10 @@
+# Literales flotantes.
+a: float = 1.5
+b: float = .5
+c: float = 1e3
+d: float = 1.5e-3
+
+print(a)
+print(b)
+print(c)
+print(d)

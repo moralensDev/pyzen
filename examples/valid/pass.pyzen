@@ -1,0 +1,9 @@
+# pass para bloques vacíos.
+def noop() -> None:
+    pass
+
+
+if True:
+    pass
+else:
+    print("no")

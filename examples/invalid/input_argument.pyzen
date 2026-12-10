@@ -1,0 +1,2 @@
+# Esperado: E0309
+x: str = input("nombre: ")

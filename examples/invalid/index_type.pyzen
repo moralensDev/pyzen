@@ -1,0 +1,4 @@
+# Esperado: E0314
+xs: list[int] = [1, 2, 3]
+i: float = 1.0
+print(xs[i])

@@ -1,0 +1,4 @@
+# Esperado: E0313
+valores: tuple[int, str] = (1, "uno")
+for valor in valores:
+    print(valor)

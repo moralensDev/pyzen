@@ -1,0 +1,4 @@
+# Esperado: E0305
+x: int = 1
+if x:
+    print(x)

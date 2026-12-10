@@ -1,0 +1,4 @@
+# Esperado: E0305
+x: int = 0
+while x:
+    print(x)

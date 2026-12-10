@@ -1,0 +1,99 @@
+# Estrategia de pruebas
+
+## 1. Estado actual
+
+Las pruebas implementadas viven en cada crate:
+
+- `crates/pyzen-source/src/` (pruebas unitarias de módulos).
+- `crates/pyzen-source/tests/` (pruebas de integración de la API).
+- `crates/pyzen-diagnostics/src/` (pruebas unitarias de módulos).
+- `crates/pyzen-diagnostics/tests/` (pruebas de integración del renderizado).
+
+Este directorio `tests/` de la raíz se reserva para:
+
+- Fixtures de integración del lenguaje.
+- Casos de compilación y ejecución.
+- Pruebas diferenciales con Python.
+- Pruebas de regresión de programas completos.
+
+Cargo no ejecuta automáticamente un directorio `tests/` en la raíz de un
+workspace virtual. Por eso las pruebas actuales están dentro de cada crate y
+`scripts/test.sh` ejecuta `cargo test --workspace`.
+
+## 2. Comandos
+
+```bash
+cargo test --workspace
+./scripts/test.sh
+```
+
+`scripts/test.sh` ejecuta:
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --workspace
+```
+
+## 3. Categorías futuras
+
+### Unitarias
+
+- Lexer: cada token y cada error.
+- Parser: precedencia, bloques y recuperación.
+- Tipos: cada regla positiva y negativa.
+- Diagnósticos: formato y ubicación.
+- IR: verificador.
+- Optimizador: conservación de semántica.
+- Backend: generación y ejecución.
+
+### Integración
+
+Compilar y ejecutar programas completos, comparando salida, código de salida y
+errores.
+
+### Negativas
+
+Cada código de diagnóstico debe tener al menos un caso que lo provoque y
+compruebe la ubicación.
+
+### Regresión
+
+Cada error corregido se conserva como prueba.
+
+### Diferenciales
+
+Cuando exista un subconjunto compatible con Python, se compararán programas
+equivalentes. Las diferencias intencionales se documentarán.
+
+### Rendimiento
+
+Se medirán por separado:
+
+- Tiempo de compilación.
+- Tiempo de ejecución.
+- Memoria consumida.
+- Tamaño de los ejecutables.
+- Rendimiento del runtime.
+
+No se usarán microbenchmarks como única evidencia.
+
+## 4. Fixtures
+
+Los ejemplos de `examples/` son la primera fuente de fixtures:
+
+- `examples/valid/` debe compilar y ejecutar.
+- `examples/invalid/` debe fallar con los códigos de `cases.toml`.
+- `examples/runtime/` debe fallar en ejecución con los códigos de `cases.toml`.
+
+Un futuro harness deberá validar los manifiestos y detectar casos huérfanos o
+sin código esperado.
+
+## 5. Reglas
+
+- No se eliminan pruebas para ocultar errores.
+- No se reduce la cobertura para hacer pasar una fase.
+- No se declara una fase terminada con pruebas fallando.
+- Las pruebas deben ser deterministas y no depender de la red.
+- Las pruebas de runtime no deben depender del directorio de trabajo.

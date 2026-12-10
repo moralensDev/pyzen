@@ -1,0 +1,6 @@
+# Esperado: E0302
+def multiplicar(a: int, b: int) -> int:
+    return a * b
+
+
+resultado: int = multiplicar("cinco", 4)

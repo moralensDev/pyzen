@@ -1,0 +1,2 @@
+# Esperado: E0302
+print(None)

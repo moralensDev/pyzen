@@ -1,0 +1,17 @@
+# Operadores aritméticos con tipos explícitos.
+a: int = 10
+b: int = 3
+
+suma: int = a + b
+resta: int = a - b
+producto: int = a * b
+cociente: float = a / b
+entero: int = a // b
+resto: int = a % b
+
+print(suma)
+print(resta)
+print(producto)
+print(cociente)
+print(entero)
+print(resto)

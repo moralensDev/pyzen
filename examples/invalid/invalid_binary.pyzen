@@ -1,0 +1,2 @@
+# Esperado: E0005
+x: int = 0b102

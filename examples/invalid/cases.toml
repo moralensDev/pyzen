@@ -1,0 +1,245 @@
+# Manifest de casos inválidos.
+# Cada caso debe producir al menos los códigos indicados.
+# Los ejemplos aún no son ejecutables: el parser y el comprobador de tipos
+# se implementarán en las fases 4 y 5.
+
+[[case]]
+path = "bool_arithmetic.pyzen"
+codes = ["E0304"]
+
+[[case]]
+path = "bool_conversion.pyzen"
+codes = ["E0307"]
+
+[[case]]
+path = "break_outside_loop.pyzen"
+codes = ["E2004"]
+
+[[case]]
+path = "chained_comparison.pyzen"
+codes = ["E1003"]
+
+[[case]]
+path = "class_not_supported.pyzen"
+codes = ["E1007"]
+
+[[case]]
+path = "comparison_list.pyzen"
+codes = ["E0317"]
+
+[[case]]
+path = "continue_outside_loop.pyzen"
+codes = ["E2005"]
+
+[[case]]
+path = "duplicate_definition.pyzen"
+codes = ["E2002"]
+
+[[case]]
+path = "duplicate_function.pyzen"
+codes = ["E2002"]
+
+[[case]]
+path = "duplicate_parameter.pyzen"
+codes = ["E2002"]
+
+[[case]]
+path = "empty_list_without_type.pyzen"
+codes = ["E0315"]
+
+[[case]]
+path = "expression_statement.pyzen"
+codes = ["E1003"]
+
+[[case]]
+path = "float_str_conversion.pyzen"
+codes = ["E0307"]
+
+[[case]]
+path = "import_not_supported.pyzen"
+codes = ["E1007"]
+
+[[case]]
+path = "index_type.pyzen"
+codes = ["E0314"]
+
+[[case]]
+path = "input_argument.pyzen"
+codes = ["E0309"]
+
+[[case]]
+path = "int_bool_conversion.pyzen"
+codes = ["E0307"]
+
+[[case]]
+path = "invalid_binary.pyzen"
+codes = ["E0005"]
+
+[[case]]
+path = "invalid_character.pyzen"
+codes = ["E0001"]
+
+[[case]]
+path = "invalid_conversion.pyzen"
+codes = ["E0307"]
+
+[[case]]
+path = "invalid_escape.pyzen"
+codes = ["E0004"]
+
+[[case]]
+path = "invalid_indentation.pyzen"
+codes = ["E0002"]
+
+[[case]]
+path = "invalid_number.pyzen"
+codes = ["E0005"]
+
+[[case]]
+path = "len_int.pyzen"
+codes = ["E0302"]
+
+[[case]]
+path = "list_concat.pyzen"
+codes = ["E0304"]
+
+[[case]]
+path = "list_element_mismatch.pyzen"
+codes = ["E0312"]
+
+[[case]]
+path = "missing_parameter_type.pyzen"
+codes = ["E1005"]
+
+[[case]]
+path = "missing_return_annotation.pyzen"
+codes = ["E1005"]
+
+[[case]]
+path = "missing_return.pyzen"
+codes = ["E2007"]
+
+[[case]]
+path = "missing_return_value.pyzen"
+codes = ["E0303"]
+
+[[case]]
+path = "mixed_indentation.pyzen"
+codes = ["E0006"]
+
+[[case]]
+path = "mixed_numeric.pyzen"
+codes = ["E0304"]
+
+[[case]]
+path = "non_bool_condition.pyzen"
+codes = ["E0305"]
+
+[[case]]
+path = "none_arithmetic.pyzen"
+codes = ["E0311"]
+
+[[case]]
+path = "none_assignment.pyzen"
+codes = ["E0301"]
+
+[[case]]
+path = "not_callable.pyzen"
+codes = ["E0308"]
+
+[[case]]
+path = "print_list.pyzen"
+codes = ["E0302"]
+
+[[case]]
+path = "print_none.pyzen"
+codes = ["E0302"]
+
+[[case]]
+path = "range_extra_args.pyzen"
+codes = ["E0309"]
+
+[[case]]
+path = "range_index.pyzen"
+codes = ["E0304"]
+
+[[case]]
+path = "reassignment_type.pyzen"
+codes = ["E0301"]
+
+[[case]]
+path = "return_outside_function.pyzen"
+codes = ["E2006"]
+
+[[case]]
+path = "return_value_in_none.pyzen"
+codes = ["E0303"]
+
+[[case]]
+path = "semicolon.pyzen"
+codes = ["E1001"]
+
+[[case]]
+path = "string_index.pyzen"
+codes = ["E0304"]
+
+[[case]]
+path = "string_times_int.pyzen"
+codes = ["E0304"]
+
+[[case]]
+path = "tuple_heterogeneous_for.pyzen"
+codes = ["E0313"]
+
+[[case]]
+path = "tuple_index_variable.pyzen"
+codes = ["E0314"]
+
+[[case]]
+path = "tuple_type_mismatch.pyzen"
+codes = ["E0313"]
+
+[[case]]
+path = "type_mismatch_argument.pyzen"
+codes = ["E0302"]
+
+[[case]]
+path = "type_mismatch_assignment.pyzen"
+codes = ["E0301"]
+
+[[case]]
+path = "type_mismatch_return.pyzen"
+codes = ["E0303"]
+
+[[case]]
+path = "unbound_after_if.pyzen"
+codes = ["E2003"]
+
+[[case]]
+path = "unbound_variable.pyzen"
+codes = ["E2003"]
+
+[[case]]
+path = "undefined_function.pyzen"
+codes = ["E2001"]
+
+[[case]]
+path = "undefined_variable.pyzen"
+codes = ["E2001"]
+
+[[case]]
+path = "unknown_type.pyzen"
+codes = ["E0306"]
+
+[[case]]
+path = "unterminated_string.pyzen"
+codes = ["E0003"]
+
+[[case]]
+path = "while_non_bool.pyzen"
+codes = ["E0305"]
+
+[[case]]
+path = "wrong_arity.pyzen"
+codes = ["E0309"]
+

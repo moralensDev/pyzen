@@ -1,0 +1,10 @@
+# Literales enteros en distintas bases y con separadores.
+a: int = 0xFF
+b: int = 0o755
+c: int = 0b1010
+d: int = 1_000_000
+
+print(a)
+print(b)
+print(c)
+print(d)

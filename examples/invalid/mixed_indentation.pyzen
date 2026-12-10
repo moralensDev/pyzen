@@ -1,0 +1,4 @@
+# Esperado: E0006
+def f() -> None:
+    print("a")
+	 print("b")

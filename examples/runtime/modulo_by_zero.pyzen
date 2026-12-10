@@ -1,0 +1,4 @@
+# Esperado en ejecución: E6001
+a: int = 10
+b: int = 0
+print(a % b)

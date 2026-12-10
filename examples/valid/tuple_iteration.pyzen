@@ -1,0 +1,5 @@
+# Iteración sobre una tupla homogénea.
+valores: tuple[int, int, int] = (1, 2, 3)
+
+for valor in valores:
+    print(valor)

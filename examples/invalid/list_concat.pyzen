@@ -1,0 +1,4 @@
+# Esperado: E0304
+a: list[int] = [1]
+b: list[int] = [2]
+c: list[int] = a + b

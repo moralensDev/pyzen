@@ -1,0 +1,3 @@
+# Esperado: E2002
+x: int = 1
+x: int = 2

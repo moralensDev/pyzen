@@ -1,0 +1,10 @@
+# Funciones, referencias hacia adelante y llamadas.
+def principal() -> None:
+    print(auxiliar(2))
+
+
+def auxiliar(x: int) -> int:
+    return x * 2
+
+
+principal()

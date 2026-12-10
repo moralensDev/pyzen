@@ -1,0 +1,4 @@
+# Tupla vacía.
+vacia: tuple[] = ()
+
+print(len(vacia))

@@ -1,0 +1,3 @@
+# Esperado: E1007
+class Usuario:
+    nombre: str

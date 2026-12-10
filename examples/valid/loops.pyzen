@@ -1,0 +1,20 @@
+# Bucles while y for, con break y continue.
+i: int = 0
+while i < 3:
+    print(i)
+    i = i + 1
+
+j: int = 0
+while True:
+    if j == 2:
+        break
+    print(j)
+    j = j + 1
+
+for k in range(3):
+    print(k)
+
+total: int = 0
+for valor in [1, 2, 3]:
+    total = total + valor
+print(total)

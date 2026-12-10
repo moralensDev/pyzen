@@ -1,0 +1,8 @@
+# Continuación implícita dentro de corchetes.
+valores: list[int] = [
+    1,
+    2,
+    3,
+]
+
+print(len(valores))

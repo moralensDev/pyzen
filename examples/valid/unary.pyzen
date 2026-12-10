@@ -1,0 +1,7 @@
+# Operadores unarios.
+x: int = 5
+negado: int = -x
+positivo: int = +x
+
+print(negado)
+print(positivo)

@@ -1,0 +1,3 @@
+# Esperado: E0308
+x: int = 1
+x()

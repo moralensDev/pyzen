@@ -1,0 +1,3 @@
+# Esperado: E0303
+def f() -> int:
+    return "no"

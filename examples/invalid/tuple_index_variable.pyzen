@@ -1,0 +1,4 @@
+# Esperado: E0314
+t: tuple[int, int] = (1, 2)
+i: int = 0
+print(t[i])

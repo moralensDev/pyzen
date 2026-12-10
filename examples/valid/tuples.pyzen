@@ -1,0 +1,9 @@
+# Tuplas heterogéneas e indexación con literales.
+punto: tuple[int, int] = (3, 4)
+nombre: tuple[str, int] = ("Pyzen", 1)
+
+print(punto[0])
+print(punto[1])
+print(nombre[0])
+print(nombre[1])
+print(len(punto))

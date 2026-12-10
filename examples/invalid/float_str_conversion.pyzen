@@ -1,0 +1,2 @@
+# Esperado: E0307
+x: float = float("1.0")

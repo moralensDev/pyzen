@@ -1,0 +1,4 @@
+# Esperado: E2007
+def f(x: int) -> int:
+    if x > 0:
+        return x

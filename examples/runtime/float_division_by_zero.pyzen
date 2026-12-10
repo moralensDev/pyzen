@@ -1,0 +1,4 @@
+# Esperado en ejecución: E6001
+a: float = 1.0
+b: float = 0.0
+print(a / b)

@@ -1,0 +1,9 @@
+# Conversiones explícitas.
+entero: int = 42
+real: float = float(entero)
+truncado: int = int(real)
+texto: str = str(entero)
+
+print(real)
+print(truncado)
+print(texto)

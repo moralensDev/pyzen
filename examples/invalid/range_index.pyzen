@@ -1,0 +1,3 @@
+# Esperado: E0304
+r: range = range(3)
+print(r[0])

@@ -1,0 +1,9 @@
+# Operadores booleanos con cortocircuito.
+a: bool = True
+b: bool = False
+
+if a and not b:
+    print("ok")
+
+if a or b:
+    print("ok")

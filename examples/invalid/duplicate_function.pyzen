@@ -1,0 +1,7 @@
+# Esperado: E2002
+def f() -> int:
+    return 1
+
+
+def f() -> int:
+    return 2

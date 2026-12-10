@@ -1,0 +1,5 @@
+# Tipo range y bucle for.
+r: range = range(3)
+
+for i in r:
+    print(i)

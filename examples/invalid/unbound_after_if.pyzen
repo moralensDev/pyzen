@@ -1,0 +1,5 @@
+# Esperado: E2003
+x: int
+if True:
+    x = 1
+print(x)

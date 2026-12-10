@@ -1,0 +1,9 @@
+# Cadenas inmutables y concatenación.
+nombre: str = "Pyzen"
+saludo: str = "Hola, " + nombre
+
+print(saludo)
+print(len(nombre))
+
+if nombre == "Pyzen":
+    print("coincide")

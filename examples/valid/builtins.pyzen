@@ -1,0 +1,5 @@
+# Entrada y salida básica.
+texto: str = input()
+
+print(texto)
+print(len(texto))

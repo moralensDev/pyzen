@@ -1,0 +1,9 @@
+# Tipo y literal None.
+def nada() -> None:
+    return
+
+
+x: None = None
+
+if x == None:
+    print("none")

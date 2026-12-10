@@ -1,0 +1,4 @@
+# Esperado en ejecución: E6002
+valor: float = 1e20
+entero: int = int(valor)
+print(entero)

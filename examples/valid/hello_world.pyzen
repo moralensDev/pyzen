@@ -1,0 +1,2 @@
+# Pyzen 0.1: salida básica.
+print("Hola, Pyzen")

@@ -1,0 +1,4 @@
+# Esperado: E0304
+x: int = 1
+y: float = 2.0
+z: float = x + y

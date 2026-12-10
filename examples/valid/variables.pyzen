@@ -1,0 +1,10 @@
+# Variables, reasignación y tipos fijos.
+contador: int = 0
+contador = contador + 1
+
+mensaje: str = "listo"
+activo: bool = True
+
+print(contador)
+print(mensaje)
+print(activo)

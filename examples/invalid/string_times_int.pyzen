@@ -1,0 +1,2 @@
+# Esperado: E0304
+x: str = "a" * 3

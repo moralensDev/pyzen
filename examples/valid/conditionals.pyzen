@@ -1,0 +1,9 @@
+# Condicionales.
+edad: int = 20
+
+if edad < 18:
+    print("menor")
+elif edad < 65:
+    print("adulto")
+else:
+    print("mayor")
