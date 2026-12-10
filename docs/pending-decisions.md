@@ -142,103 +142,76 @@ el parser es Fase 4.
 **Resolución:** los ejemplos de `examples/valid/` son la base para ese programa.
 La prueba de análisis se añadirá con el parser.
 
-## 2. Decisiones pendientes de confirmación
+## 2. Decisiones semánticas confirmadas
 
-Las siguientes decisiones afectan a la semántica. Se proponen valores por
-defecto para poder avanzar en la documentación, pero no se implementarán en el
-comprobador de tipos sin confirmación.
+Las siguientes decisiones fueron revisadas y confirmadas antes de implementar
+las fases 3, 4 y 5:
 
 ### D-01 — Conversiones implícitas
 
-- **Opciones:** (a) ninguna conversión implícita; (b) permitir `int -> float`
-  como widening; (c) permitir conversiones al estilo Python.
-- **Propuesta:** (a). `int + float` es error; se usa `float(x)`.
-- **Impacto:** ergonomía frente a explicitud y precisión.
-- **Bloquea:** Fase 5.
+- **Decisión confirmada:** (a) ninguna conversión implícita. `int + float` es
+  error (`E0304`); se usa `float(x)`. Ver ADR-0006.
 
 ### D-02 — Ámbito y acceso a globales
 
-- **Opciones:** (a) ámbito de función, globales no visibles; (b) ámbito de
-  función, globales visibles; (c) ámbito de bloque.
-- **Propuesta:** (a).
-- **Impacto:** similitud con Python y facilidad de análisis.
-- **Bloquea:** Fase 5.
+- **Decisión confirmada:** (b) ámbito de función con **lectura segura de
+  variables globales** (de módulo). Asignar `x = ...` dentro de una función
+  declara/modifica una variable local; leer un nombre no local resuelve a la
+  variable de módulo si está definidamente asignada antes de la llamada en el
+  nivel superior. Ver ADR-0010.
 
 ### D-03 — Modelo de memoria
 
-- **Opciones:** (a) arena sin liberación; (b) conteo de referencias; (c) GC
-  trazador; (d) híbrido.
-- **Propuesta:** (a) para 0.1; decidir (b)/(c)/(d) antes de clases y cierres.
-- **Impacto:** consumo de memoria y complejidad del runtime.
-- **Bloquea:** Fase 8.
+- **Decisión confirmada:** (a) arena por proceso en 0.1; evolucionar a conteo
+  de referencias o GC antes de clases y cierres. Ver ADR-0009.
 
 ### D-04 — Excepciones
 
-- **Opciones:** (a) sin excepciones de usuario en 0.1; (b) excepciones
-  básicas; (c) modelo completo.
-- **Propuesta:** (a).
-- **Impacto:** simplicidad del runtime; `input` en EOF.
-- **Bloquea:** Fase 8.
+- **Decisión confirmada:** (a) sin excepciones de usuario en 0.1; errores de
+  runtime terminan el proceso con código 1. Ver ADR-0011.
 
 ### D-05 — Semántica de enteros
 
-- **Opciones:** (a) `i64` con desbordamiento comprobado; (b) `i64` con
-  wrapping; (c) enteros de precisión arbitraria.
-- **Propuesta:** (a).
-- **Impacto:** rendimiento, tamaño de binario, compatibilidad con Python.
-- **Bloquea:** Fase 7.
+- **Decisión confirmada:** (a) `i64` con desbordamiento comprobado (`E6002`).
+  Ver ADR-0008.
 
 ### D-06 — Mutabilidad de listas
 
-- **Opciones:** (a) inmutables en 0.1; (b) mutables con `append` y asignación
-  por índice.
-- **Propuesta:** (a).
-- **Impacto:** utilidad frente a complejidad del runtime.
-- **Bloquea:** Fase 8/11.
+- **Decisión confirmada:** mutabilidad en sitio por índice (`xs[i] = valor`) con
+  longitud fija en 0.1; redimensionamiento (`append`, `pop`) pospuesto hasta
+  introducir sintaxis de métodos. Ver ADR-0016.
 
 ### D-07 — Formas de `range`
 
-- **Opciones:** (a) solo `range(stop)`; (b) `range(start, stop)`;
-  (c) `range(start, stop, step)`.
-- **Propuesta:** (a) en 0.1.
-- **Impacto:** expresividad de los bucles.
-- **Bloquea:** Fase 11.
+- **Decisión confirmada:** (c) admitir `range(stop)`, `range(start, stop)` y
+  `range(start, stop, step)` con argumentos `int`. Ver ADR-0017.
 
 ### D-08 — Referencias hacia adelante
 
-- **Opciones:** (a) funciones visibles en todo el módulo; (b) solo después de
-  su definición.
-- **Propuesta:** (a).
-- **Impacto:** recursión mutua y diferencia con Python.
-- **Bloquea:** Fase 5.
+- **Decisión confirmada:** (a) funciones visibles en todo el módulo. Ver
+  ADR-0013.
 
 ### D-09 — Módulos
 
-- **Opciones:** (a) un archivo en 0.1; (b) módulos desde el inicio.
-- **Propuesta:** (a).
-- **Impacto:** alcance inicial.
-- **Bloquea:** Fase 12.
+- **Decisión confirmada:** (a) un archivo en 0.1 (`import` produce `E1007`).
+  Ver ADR-0012.
 
 ### D-10 — Idioma de diagnósticos
 
-- **Opciones:** (a) español; (b) inglés; (c) localización desde el inicio.
-- **Propuesta:** (a) para 0.1.
-- **Impacto:** experiencia de usuario y documentación.
-- **Bloquea:** Fase 2/3 (mensajes).
+- **Decisión confirmada:** (a) español para 0.1 con códigos estables neutrales.
+  Ver ADR-0014.
 
 ### D-11 — Licencia
 
-- **Opciones:** (a) MIT; (b) Apache-2.0; (c) dual MIT/Apache-2.0.
-- **Propuesta:** (a).
-- **Impacto:** distribución y contribuciones.
-- **Bloquea:** publicación.
+- **Decisión confirmada:** (a) MIT. Ver ADR-0015.
 
-### D-12 — Alcance de la primera entrega
+### D-12 — Alcance y arquitectura de crates
 
-- **Opciones:** (a) Fase 0 + Fase 1; (b) además diagnósticos, lexer y parser.
-- **Propuesta:** (a), con el modelo de diagnósticos ya incluido.
-- **Impacto:** tiempo hasta el primer programa analizable.
-- **Bloquea:** nada; se puede ampliar en la siguiente entrega.
+- **Decisión confirmada:** consolidar `types` y `sema` en `pyzen-sema` (y en el
+  futuro `codegen` y `linker` en `pyzen-codegen`), usar `unsafe_code = "deny"`
+  en el workspace y `#![forbid(unsafe_code)]` en las crates del frontend, y
+  completar el frontend completo hasta comprobación de tipos (Fases 2 a 5).
+  Ver ADR-0001 y ADR-0005.
 
 ## 3. Decisiones que no requieren confirmación
 
@@ -249,7 +222,8 @@ aplicadas:
 - Spans en bytes y columnas en escalares Unicode.
 - Sin dependencias externas en las crates fundacionales.
 - Toolchain fijada en 1.99.1.
-- `unsafe_code = "forbid"`.
+- `unsafe_code = "deny"` en el workspace y `#![forbid(unsafe_code)]` en las
+  crates del frontend.
 - Formato de diagnóstico inspirado en rustc.
 - Pruebas unitarias por crate y CI con formato, Clippy, tests y build.
 

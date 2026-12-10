@@ -294,9 +294,13 @@ Reglas:
   ámbito actual (módulo o función), no al bloque.
 - No hay funciones anidadas en 0.1.
 - No hay `global` ni `nonlocal`.
-- Una función **no puede leer ni escribir variables del módulo**. Solo ve sus
-  parámetros, sus variables locales, las funciones del módulo y los builtins.
-  Para usar un valor global hay que pasarlo como parámetro.
+- Una función **puede leer variables del módulo** cuando no están sombreadas
+  localmente y han sido definidamente asignadas antes de que la función sea
+  llamada en el nivel superior (y al final del módulo).
+- Asignar un nombre simple (`x = ...` o `x: T = ...`) dentro de una función
+  declara o modifica siempre una **variable local** en el ámbito de esa función
+  (no existe `global` en 0.1). Sí se permite mutar por índice elementos de una
+  lista de módulo (`lista_global[0] = 1`).
 - Las definiciones de funciones del módulo son visibles en todo el módulo,
   incluso antes de su línea de definición. Esto permite referencias hacia
   adelante y no cambia la semántica porque las funciones no son valores.
@@ -323,19 +327,24 @@ z = 3
 
 # Asignación posterior: el tipo debe coincidir exactamente.
 z = 4
+
+# Asignación por índice sobre una lista mutable.
+xs: list[int] = [10, 20]
+xs[0] = 99
 ```
 
 Reglas:
 
 - `x: T = expr` declara `x` con tipo `T` y comprueba `expr : T`.
 - `x: T` declara `x` sin inicializar.
-- La primera asignación `x = expr` en un ámbito, si `x` no está declarada,
-  declara `x` con el tipo inferido de `expr`.
+- La primera asignación `x = expr` en un ámbito, si `x` no está declarada en ese
+  ámbito, declara `x` con el tipo inferido de `expr`.
 - Las asignaciones posteriores exigen que el tipo de `expr` sea exactamente el
   tipo de `x`.
 - No se puede redeclarar una variable en el mismo ámbito (`E2002`).
-- El destino de una asignación es un nombre simple. No hay asignación a
-  atributos, índices ni tuplas desempaquetadas en 0.1.
+- El destino de una asignación es un nombre simple o una expresión indexada
+  `objeto[indice] = expr` sobre `list[T]`. No hay asignación a atributos ni a
+  tuplas desempaquetadas en 0.1 (`E1006`).
 - Los parámetros son variables locales y pueden reasignarse, pero su tipo no
   cambia.
 
@@ -367,13 +376,11 @@ print(x)  # E2003: x no está definidamente asignada
 
 - Las variables se pueden reasignar, pero no cambiar de tipo.
 - Las cadenas son inmutables.
-- Las listas son inmutables en 0.1: no hay `append`, `pop` ni asignación por
-  índice. Se pueden leer, indexar y medir.
+- Las listas son mutables por índice con longitud fija en 0.1 (`xs[i] = valor`):
+  se pueden leer, indexar, medir y actualizar por índice, pero no redimensionar
+  (`append`, `pop`) hasta introducir métodos.
 - Las tuplas son inmutables.
 - `range` es inmutable y opaco.
-
-La inmutabilidad de listas es una limitación deliberada de 0.1; se ampliará
-cuando exista un modelo de memoria y un runtime probados.
 
 ## 5. Expresiones
 
@@ -587,7 +594,7 @@ sobre los tipos admitidos, no un genérico definido por el usuario.
 | --- | --- | --- |
 | `print` | `print(value: T) -> None` con `T ∈ {int, float, bool, str}` | Escribe el valor y `\n` en stdout |
 | `len` | `len(value: T) -> int` con `T ∈ {str, list[E], tuple[...]}` | Longitud en escalares o elementos |
-| `range` | `range(stop: int) -> range` | Secuencia `0, 1, ..., stop - 1`; vacía si `stop <= 0` |
+| `range` | `range(stop: int) -> range`, `range(start: int, stop: int) -> range`, `range(start: int, stop: int, step: int) -> range` | Secuencia aritmética de enteros (`step != 0`) |
 | `int` | `int(x: int) -> int`, `int(x: float) -> int` | Identidad o truncamiento hacia cero |
 | `float` | `float(x: int) -> float`, `float(x: float) -> float` | Identidad o conversión |
 | `str` | `str(x: T) -> str` con `T ∈ {int, float, bool, str}` | Representación textual |
@@ -600,7 +607,8 @@ Reglas:
 
 - `print` acepta exactamente un argumento en 0.1. No imprime listas, tuplas ni
   `None`.
-- `range` solo admite la forma de un argumento `range(stop)` en 0.1.
+- `range` admite 1, 2 o 3 argumentos enteros (`stop`, `start, stop`, o
+  `start, stop, step`). En ejecución, `step == 0` produce `E6001`.
 - `len` de una cadena cuenta escalares Unicode.
 - `input` al llegar a EOF devuelve la cadena vacía. Python lanza `EOFError`; es
   una diferencia documentada.

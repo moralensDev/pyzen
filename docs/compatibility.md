@@ -53,7 +53,7 @@ implementación se actualizará en cada fase.
 | Funciones con parámetros y retorno tipados | Especificado | No |
 | Recursión | Especificado | No |
 | Referencias hacia adelante entre funciones | Especificado | No |
-| Listas homogéneas inmutables | Especificado | No |
+| Listas homogéneas mutables por índice (`xs[i] = v`) | Especificado | Frontend (Fases 3-5) |
 | Tuplas heterogéneas inmutables | Especificado | No |
 | Cadenas inmutables | Especificado | No |
 | `print`, `len`, `range`, `int`, `float`, `str`, `input` | Especificado | No |
@@ -76,15 +76,15 @@ implementación se actualizará en cada fase.
 | División `//` | Hacia abajo | Igual | Compatibilidad |
 | Resto `%` | Signo del divisor | Igual | Compatibilidad |
 | `None` | `NoneType` | Tipo `None` sin opcionales | Simplificación |
-| Listas | Mutables | Inmutables en 0.1 | Modelo de memoria |
+| Listas | Mutables y redimensionables | Mutables por índice (longitud fija en 0.1) | Arena sin realojamiento |
 | Funciones | Objetos de primera clase | No son valores | Backend inicial |
 | Funciones anidadas | Permitidas | No permitidas | Sin cierres |
-| Variables globales en funciones | Visibles | No visibles | Evitar estado global |
+| Variables globales en funciones | Visibles (lectura sin `global`) | Lectura permitida; escritura crea local | Igual que Python sin `global`, verificando asignación definida |
 | Resolución de funciones | En tiempo de ejecución | Todo el módulo | Referencias hacia adelante |
 | Cadenas | Indexables e iterables | No indexables ni iterables en 0.1 | UTF-8 y runtime |
 | `len(str)` | Code points | Escalares Unicode | Equivalente práctico |
 | `print` | Varios argumentos | Un argumento | Simplificación |
-| `range` | 1-3 argumentos | Solo `range(stop)` | Simplificación |
+| `range` | 1-3 argumentos | 1-3 argumentos (`int`) | Compatible con Python |
 | `input` en EOF | `EOFError` | Cadena vacía | Sin excepciones |
 | Módulos | Importaciones | Un archivo | Fase 12 |
 | Excepciones | `try`/`except` | No hay | Fase posterior |

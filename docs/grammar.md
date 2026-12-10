@@ -1,6 +1,6 @@
 # Gramática formal de Pyzen 0.1
 
-**Estado:** especificada; el parser aún no está implementado.  
+**Estado:** implementada en `pyzen-lexer`, `pyzen-ast` y `pyzen-parser`.  
 **Notación:** EBNF. `{ X }` significa cero o más repeticiones; `[ X ]`
 significa opcional; `|` separa alternativas.
 
@@ -38,7 +38,8 @@ block          = NEWLINE INDENT { statement } DEDENT ;
 
 ```ebnf
 assignment     = NAME ":" type [ "=" expression ]
-               | NAME "=" expression ;
+               | NAME "=" expression
+               | postfix "[" expression "]" "=" expression ;
 
 expression_stmt = call ;
 
@@ -48,8 +49,10 @@ break_stmt     = "break" ;
 continue_stmt  = "continue" ;
 ```
 
-- El destino de una asignación es un nombre simple. No hay asignación a
-  atributos, índices ni tuplas desempaquetadas.
+- El destino de una asignación es un nombre simple o una expresión indexada
+  `objeto[indice] = valor` (admitida semánticamente sobre `list[T]`). No hay
+  asignación a atributos ni a tuplas desempaquetadas; cualquier otro destino
+  antes de `=` produce `E1006`.
 - Una llamada es la única expresión permitida como instrucción. Una expresión
   sin efectos como `1 + 2` no es una instrucción válida.
 - `return`, `break` y `continue` se validan semánticamente según el contexto.

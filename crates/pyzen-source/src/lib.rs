@@ -14,6 +14,8 @@
 //! assert_eq!(file.line_col(9).map(|pos| pos.display_column()), Some(10));
 //! ```
 
+#![forbid(unsafe_code)]
+
 mod line_index;
 mod source;
 mod span;

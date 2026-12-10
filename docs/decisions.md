@@ -12,22 +12,28 @@ Estados:
 
 ---
 
-## ADR-0001 — Workspace de Cargo con crates por responsabilidad
+## ADR-0001 — Workspace de Cargo con crates consolidadas por frontera real
 
 **Estado:** aceptada.
 
-**Contexto:** el plan propone una estructura de crates. No todas las
-responsabilidades existen todavía.
+**Contexto:** el plan inicial enumeraba 14 crates muy granulares (por ejemplo,
+separando `types` de `sema` y `codegen` de `linker`). Una fragmentación
+excesiva en etapas tempranas introduce acoplamiento artificial y fricción con
+las reglas de tipos de Rust.
 
-**Decisión:** crear un workspace de Cargo y añadir crates solo cuando tengan una
-responsabilidad real y pruebas. En esta entrega se crean `pyzen-source` y
-`pyzen-diagnostics`.
+**Decisión:** organizar el workspace en crates con fronteras reales y añadirlas
+solo cuando tengan implementación y pruebas:
+
+- Frontend: `pyzen-source`, `pyzen-diagnostics`, `pyzen-lexer`, `pyzen-ast`,
+  `pyzen-parser` y `pyzen-sema` (que consolida sistema de tipos y análisis
+  semántico).
+- Backend futuro: `pyzen-ir`, `pyzen-codegen` (Cranelift + enlazado),
+  `pyzen-runtime` y `pyzen-cli`.
 
 **Consecuencias:**
 
-- El workspace compila y se prueba desde el primer día.
-- No hay crates vacías que aparenten progreso.
-- Las crates futuras se añadirán en sus fases.
+- El workspace compila y se prueba en cada fase sin crates vacías.
+- Menor duplicación y acoplamiento entre tipos y comprobador semántico.
 
 ---
 
@@ -83,52 +89,55 @@ externas. La serialización JSON y el color se añadirán cuando sean necesarios
 
 ---
 
-## ADR-0005 — Lints de workspace
+## ADR-0005 — Lints de workspace y política de `unsafe`
 
 **Estado:** aceptada.
 
-**Contexto:** el plan exige buenas prácticas y evitar `unsafe`.
+**Contexto:** el plan exige buenas prácticas y prohibir `unsafe` salvo que sea
+imprescindible y esté justificado (por ejemplo, en el futuro runtime nativo o
+en la frontera FFI/ABI con Cranelift).
 
-**Decisión:** `unsafe_code = "forbid"`, `missing_docs = "warn"` y
-`clippy::all = "warn"`. CI ejecuta Clippy con `-D warnings`.
+**Decisión:** configurar `unsafe_code = "deny"`, `missing_docs = "warn"` y
+`clippy::all = "warn"` en el workspace, y añadir `#![forbid(unsafe_code)]` en
+todas las crates puras del compilador (`pyzen-source`, `pyzen-diagnostics`,
+`pyzen-lexer`, `pyzen-ast`, `pyzen-parser`, `pyzen-sema`). CI ejecuta Clippy con
+`-D warnings`.
 
 **Consecuencias:**
 
-- El compilador no puede usar `unsafe`.
-- Las APIs públicas deben documentarse.
-- CI falla ante avisos de Clippy.
+- El frontend tiene prohibido `unsafe` de forma estricta (`forbid`).
+- El futuro runtime podrá encapsular bloques `unsafe` puntuales y documentados
+  sin romper toda la configuración del workspace.
+- Las APIs públicas deben documentarse y CI falla ante avisos de Clippy.
 
 ---
 
 ## ADR-0006 — Sin conversiones implícitas
 
-**Estado:** propuesta.
+**Estado:** aceptada.
 
 **Contexto:** el plan exige conversiones explícitas "cuando corresponda". La
 mezcla de `int` y `float` es común en Python, pero `f64` no representa
 exactamente todos los `i64`.
 
-**Decisión propuesta:** no hay conversiones implícitas, ni siquiera
-`int -> float`. Las operaciones mezcladas son errores de tipos. `/` sobre dos
-enteros produce `float` como regla del operador.
+**Decisión:** no hay conversiones implícitas, ni siquiera `int -> float`. Las
+operaciones mezcladas son errores de tipos. `/` sobre dos enteros produce
+`float` como regla del operador.
 
 **Consecuencias:**
 
 - Mayor explicitud y menos pérdida silenciosa.
-- Programas más verbosos: `float(x) + y`.
-- La regla puede revisarse si la ergonomía es un problema.
-
-**Pendiente:** confirmar antes de implementar el comprobador de tipos.
+- Programas más explícitos: `float(x) + y`.
 
 ---
 
 ## ADR-0007 — `bool` es distinto de `int`
 
-**Estado:** propuesta.
+**Estado:** aceptada.
 
 **Contexto:** en Python `bool` es subtipo de `int`; `True + 1` es válido.
 
-**Decisión propuesta:** `bool` no participa en aritmética y no se convierte
+**Decisión:** `bool` no participa en aritmética y no se convierte
 implícitamente en `int`. Las condiciones deben ser `bool`.
 
 **Consecuencias:**
@@ -141,14 +150,14 @@ implícitamente en `int`. Las condiciones deben ser `bool`.
 
 ## ADR-0008 — Enteros de 64 bits con desbordamiento comprobado
 
-**Estado:** propuesta.
+**Estado:** aceptada.
 
 **Contexto:** Python usa enteros de precisión arbitraria. Un backend nativo
 inicial necesita un tamaño fijo.
 
-**Decisión propuesta:** `int` es `i64`; el desbordamiento en suma, resta,
-multiplicación, negación unaria y división entera o resto de `i64::MIN` entre
-`-1` termina el proceso con `E6002`. La división por cero también es un error.
+**Decisión:** `int` es `i64`; el desbordamiento en suma, resta, multiplicación,
+negación unaria y división entera o resto de `i64::MIN` entre `-1` termina el
+proceso con `E6002`. La división por cero también es un error.
 
 **Consecuencias:**
 
@@ -160,13 +169,13 @@ multiplicación, negación unaria y división entera o resto de `i64::MIN` entre
 
 ## ADR-0009 — Arena por proceso en 0.1
 
-**Estado:** propuesta.
+**Estado:** aceptada.
 
 **Contexto:** se necesita una estrategia de memoria concreta para cadenas,
 listas y tuplas.
 
-**Decisión propuesta:** asignar objetos en una arena que se libera al terminar
-el proceso. No hay liberación individual ni recolector de basura. Si la arena no
+**Decisión:** asignar objetos en una arena que se libera al terminar el
+proceso. No hay liberación individual ni recolector de basura. Si la arena no
 puede reservar memoria, el proceso termina con `E6004`.
 
 **Consecuencias:**
@@ -178,33 +187,40 @@ puede reservar memoria, el proceso termina con `E6004`.
 
 ---
 
-## ADR-0010 — Ámbito de función, no de bloque
+## ADR-0010 — Ámbito de función con lectura segura de globales
 
-**Estado:** propuesta.
+**Estado:** aceptada.
 
-**Contexto:** Python usa ámbito de función; otros lenguajes usan ámbito de
-bloque.
+**Contexto:** Python usa ámbito de función y permite leer constantes o variables
+de nivel módulo dentro de funciones sin `global`, mientras que asignar un nombre
+dentro de una función crea una variable local.
 
-**Decisión propuesta:** las variables viven en el ámbito de la función
-completa. Las variables de módulo no son visibles dentro de funciones.
+**Decisión:** las variables viven en el ámbito de la función completa. Las
+funciones pueden **leer** variables del ámbito de módulo siempre que no estén
+sombreadas localmente y que estén definidamente asignadas antes de que se
+invoque la función en el nivel superior (y al final del módulo). Asignar un
+nombre `x = ...` o `x: T = ...` dentro de una función declara/modifica una
+variable local `x` en esa función (no existe `global` en 0.1).
 
 **Consecuencias:**
 
-- Se acerca a la semántica de Python.
-- El análisis de asignación definida debe unir ramas y bucles.
-- Las funciones deben recibir los valores globales como parámetros.
+- Se conserva la ergonomía natural de Python para constantes y configuración de
+  nivel módulo.
+- Se evita estado global reasignado implícitamente desde funciones.
+- El análisis estático garantiza que ninguna llamada lea una variable global
+  sin inicializar (`E2003`).
 
 ---
 
 ## ADR-0011 — Sin excepciones de usuario en 0.1
 
-**Estado:** propuesta.
+**Estado:** aceptada.
 
 **Contexto:** el plan pide definir el comportamiento de excepciones, pero el
 alcance inicial no incluye `try`/`except`.
 
-**Decisión propuesta:** no hay excepciones de usuario. Los errores de runtime
-terminan el proceso con un diagnóstico y código 1.
+**Decisión:** no hay excepciones de usuario. Los errores de runtime terminan el
+proceso con un diagnóstico y código 1.
 
 **Consecuencias:**
 
@@ -216,12 +232,12 @@ terminan el proceso con un diagnóstico y código 1.
 
 ## ADR-0012 — Un archivo por programa en 0.1
 
-**Estado:** propuesta.
+**Estado:** aceptada.
 
 **Contexto:** el sistema de módulos se especifica en la Fase 12.
 
-**Decisión propuesta:** 0.1 compila un único archivo `.pyzen`. `import` está
-reservado y produce un error de "no admitido".
+**Decisión:** 0.1 compila un único archivo `.pyzen`. `import` está reservado y
+produce un error de "no admitido" (`E1007`).
 
 **Consecuencias:**
 
@@ -233,14 +249,14 @@ reservado y produce un error de "no admitido".
 
 ## ADR-0013 — Referencias hacia adelante entre funciones
 
-**Estado:** propuesta.
+**Estado:** aceptada.
 
 **Contexto:** en Python una función debe existir en el momento de la llamada.
 En un lenguaje compilado con funciones no first-class, se pueden recolectar
 todas las firmas antes de compilar.
 
-**Decisión propuesta:** las funciones del módulo son visibles en todo el
-módulo, independientemente del orden de definición.
+**Decisión:** las funciones del módulo son visibles en todo el módulo,
+independientemente del orden de definición.
 
 **Consecuencias:**
 
@@ -253,14 +269,14 @@ módulo, independientemente del orden de definición.
 
 ## ADR-0014 — Diagnósticos en español para 0.1
 
-**Estado:** propuesta.
+**Estado:** aceptada.
 
 **Contexto:** la especificación y los ejemplos están en español; el proyecto
 podría internacionalizarse.
 
-**Decisión propuesta:** los mensajes de diagnóstico visibles para el usuario
-están en español. Los identificadores y el código fuente del compilador están
-en inglés. Los códigos son neutrales.
+**Decisión:** los mensajes de diagnóstico visibles para el usuario están en
+español. Los identificadores y el código fuente del compilador están en inglés.
+Los códigos son neutrales.
 
 **Consecuencias:**
 
@@ -272,11 +288,11 @@ en inglés. Los códigos son neutrales.
 
 ## ADR-0015 — Licencia MIT
 
-**Estado:** propuesta.
+**Estado:** aceptada.
 
 **Contexto:** el plan exige un archivo `LICENSE` pero no especifica licencia.
 
-**Decisión propuesta:** licencia MIT.
+**Decisión:** licencia MIT.
 
 **Consecuencias:**
 
@@ -286,38 +302,49 @@ en inglés. Los códigos son neutrales.
 
 ---
 
-## ADR-0016 — Listas inmutables en 0.1
+## ADR-0016 — Listas mutables por índice con longitud fija en 0.1
 
-**Estado:** propuesta.
+**Estado:** aceptada.
 
-**Contexto:** las listas de Python son mutables, pero la mutación requiere
-operaciones de runtime y un modelo de memoria más completo.
+**Contexto:** las listas completamente inmutables dificultan algoritmos básicos
+al estilo Python, pero redimensionar listas (`append`/`pop`) requiere sintaxis
+de métodos (`.`) y realojamiento dinámico. En cambio, la mutación en sitio por
+índice (`xs[i] = valor`) mantiene la longitud fija en la arena y no requiere
+atributos ni métodos.
 
-**Decisión propuesta:** en 0.1 las listas son inmutables: se crean, se indexan
-y se miden, pero no se modifican.
+**Decisión:** en 0.1 las listas `list[T]` permiten lectura, medición (`len`) y
+mutación de elementos por índice (`xs[i] = valor`) verificando estáticamente
+`i: int` y `valor: T`. El redimensionamiento dinámico (`append`, `pop`) se
+pospone hasta introducir métodos y un modelo de memoria con liberación.
 
 **Consecuencias:**
 
-- No hay `append`, `pop` ni asignación por índice.
-- El runtime de listas es más simple.
-- La mutabilidad se añadirá con el modelo de memoria definitivo.
+- Se pueden implementar algoritmos imperativos sobre arreglos/listas en 0.1.
+- Compatible directamente con la arena de 0.1 sin realojar memoria.
+- Las tuplas y cadenas siguen siendo estrictamente inmutables.
 
 ---
 
-## ADR-0017 — `range(stop)` únicamente
+## ADR-0017 — `range` de 1 a 3 argumentos
 
-**Estado:** propuesta.
+**Estado:** aceptada.
 
-**Contexto:** Python admite `range(stop)`, `range(start, stop)` y
-`range(start, stop, step)`. La sobrecarga complica el sistema de tipos inicial.
+**Contexto:** en Python es habitual usar `range(stop)`, `range(start, stop)` y
+`range(start, stop, step)`. Como `range` ya se modela como un builtin con regla
+de tipado dedicada, admitir 1, 2 o 3 argumentos `int` apenas añade complejidad
+al frontend y mejora notablemente la expresividad de los bucles `for`.
 
-**Decisión propuesta:** 0.1 solo admite `range(stop: int) -> range`.
+**Decisión:** 0.1 admite `range(stop: int) -> range`,
+`range(start: int, stop: int) -> range` y
+`range(start: int, stop: int, step: int) -> range`. En ejecución, `step == 0`
+terminará con error de runtime (`E6001`).
 
 **Consecuencias:**
 
-- Bucles ascendentes desde 0.
-- Las otras formas se añadirán como builtins o sobrecargas controladas.
-- Los ejemplos usan `range(n)`.
+- Se admiten bucles con inicio arbitrario, paso distinto de 1 y recorridos
+  descendentes.
+- Cualquier aridad fuera de `1..=3` produce `E0309`; cualquier argumento no
+  `int` produce `E0302`.
 
 ---
 

@@ -1,0 +1,7 @@
+# Esperado: E2003
+def leer_limite() -> int:
+    return LIMITE
+
+
+print(leer_limite())
+LIMITE: int = 100

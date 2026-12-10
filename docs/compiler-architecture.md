@@ -1,7 +1,8 @@
 # Arquitectura del compilador Pyzen
 
-**Estado:** propuesta arquitectónica; solo las crates fundacionales están
-implementadas.
+**Estado:** frontend y sistema de tipos implementados (`pyzen-source`,
+`pyzen-diagnostics`, `pyzen-lexer`, `pyzen-ast`, `pyzen-parser`, `pyzen-sema`);
+IR, backend y runtime planificados.
 
 ## 1. Visión general
 
@@ -15,38 +16,27 @@ pyzen-source        archivo, spans, línea/columna
 pyzen-lexer         tokens, indentación, errores léxicos
     │
     ▼
-pyzen-parser        AST, recuperación de errores
+pyzen-parser ──► pyzen-ast   nodos sintácticos y recuperación de errores
     │
     ▼
-pyzen-ast           nodos sintácticos
+pyzen-sema          tipos, símbolos, ámbitos, flujo y comprobación estática
     │
     ▼
-pyzen-sema          símbolos, ámbitos, análisis semántico
+pyzen-ir            IR propia verificable y optimizaciones conservadoras
     │
     ▼
-pyzen-types         representación y reglas de tipos
+pyzen-codegen       traducción a Cranelift, objeto nativo y enlazado
     │
     ▼
-pyzen-ir            IR propia verificable
-    │
-    ▼
-pyzen-optimizer     optimizaciones conservadoras
-    │
-    ▼
-pyzen-codegen       traducción a Cranelift
-    │
-    ▼
-pyzen-linker        archivo objeto + runtime -> ejecutable
+pyzen-runtime       soporte nativo y arena de ejecución
     │
     ▼
 ejecutable nativo
 ```
 
 `pyzen-diagnostics` es transversal: todos los componentes producen
-diagnósticos con el mismo modelo.
-
-`pyzen-compiler` orquesta las fases. `pyzen-cli` es la interfaz de usuario.
-`pyzen-project` gestiona proyectos multiarchivo en fases posteriores.
+diagnósticos con el mismo modelo. `pyzen-cli` expondrá la interfaz de línea de
+comandos y gestión de proyectos.
 
 ## 2. Principios arquitectónicos
 
@@ -57,7 +47,10 @@ diagnósticos con el mismo modelo.
 5. **Errores estructurados:** nada de pánicos para entradas no confiables.
 6. **Dependencias mínimas:** las crates fundacionales no usan dependencias
    externas.
-7. **Sin `unsafe` en el compilador:** el workspace lo prohíbe.
+7. **Sin `unsafe` en el frontend:** el workspace aplica `unsafe_code = "deny"`
+   y todas las crates del frontend declaran `#![forbid(unsafe_code)]`, dejando
+   bloques `unsafe` justificados únicamente para la futura frontera con el
+   runtime nativo y Cranelift.
 8. **Evolución incremental:** no se implementan fases futuras de forma ficticia.
 
 ## 3. Crates
@@ -87,24 +80,48 @@ Responsabilidad:
 
 No conoce el lexer ni el parser. Cualquier fase puede construir diagnósticos.
 
+#### `pyzen-lexer`
+
+Responsabilidad:
+
+- Tokenización completa de archivos UTF-8 con `Span` exacto.
+- Pila de indentación (`NEWLINE`, `INDENT`, `DEDENT`, `EOF`) y continuación
+  implícita dentro de `()` y `[]`.
+- Validación de literales numéricos `i64`/`f64`, escapes y errores léxicos.
+
+#### `pyzen-ast`
+
+Responsabilidad:
+
+- Nodos sintácticos inmutables con `Span` para declaraciones, instrucciones,
+  expresiones y anotaciones de tipo.
+
+#### `pyzen-parser`
+
+Responsabilidad:
+
+- Descenso recursivo y precedencia de operadores según `docs/grammar.md`.
+- Asignación simple, declaraciones tipadas y asignación indexada `xs[i] = e`.
+- Recuperación de errores por instrucción para reportar múltiples diagnósticos.
+
+#### `pyzen-sema`
+
+Responsabilidad:
+
+- Representación de tipos (`Type`), firmas y builtins (consolida `types` y
+  `sema`).
+- Tablas de símbolos, ámbitos de módulo y función, lectura segura de globales.
+- Inferencia local, comprobación de expresiones e instrucciones, asignación
+  definida y análisis conservador de rutas de retorno.
+
 ### 3.2. Planificadas
 
 | Crate | Responsabilidad | Fase |
 | --- | --- | --- |
-| `pyzen-lexer` | Texto -> tokens, indentación | 3 |
-| `pyzen-ast` | Nodos del AST | 4 |
-| `pyzen-parser` | Tokens -> AST, recuperación | 4 |
-| `pyzen-types` | Representación y reglas de tipos | 5 |
-| `pyzen-sema` | Símbolos, ámbitos, comprobaciones | 5 |
-| `pyzen-ir` | IR, verificador, formato textual | 6 |
-| `pyzen-optimizer` | Optimizaciones conservadoras | 9 |
-| `pyzen-codegen` | IR -> Cranelift | 7 |
-| `pyzen-linker` | Objeto + runtime -> ejecutable | 8 |
-| `pyzen-runtime` | Soporte en tiempo de ejecución | 8 |
-| `pyzen-stdlib` | Biblioteca estándar | 11 |
-| `pyzen-compiler` | Orquestación del pipeline | 5-10 |
-| `pyzen-cli` | CLI `pyzen` | 10 |
-| `pyzen-project` | Proyectos y módulos | 12 |
+| `pyzen-ir` | IR propia, verificador, formato textual y optimizaciones (Fases 6 y 9) | 6, 9 |
+| `pyzen-codegen` | Traducción a Cranelift, archivo objeto y enlazado (Fases 7 y 8) | 7, 8 |
+| `pyzen-runtime` | Arena de memoria, E/S, cadenas, listas y errores de runtime | 8, 11 |
+| `pyzen-cli` | Orquestación del pipeline, CLI `pyzen` y proyectos | 10, 12 |
 
 No se crearán crates vacías. Cada crate se añadirá cuando tenga una
 responsabilidad y pruebas reales.

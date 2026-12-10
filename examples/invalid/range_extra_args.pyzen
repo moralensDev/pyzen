@@ -1,2 +1,2 @@
 # Esperado: E0309
-r: range = range(0, 3)
+r: range = range(0, 10, 2, 1)

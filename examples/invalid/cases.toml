@@ -56,6 +56,10 @@ path = "float_str_conversion.pyzen"
 codes = ["E0307"]
 
 [[case]]
+path = "global_unbound_in_call.pyzen"
+codes = ["E2003"]
+
+[[case]]
 path = "import_not_supported.pyzen"
 codes = ["E1007"]
 
@@ -70,6 +74,10 @@ codes = ["E0309"]
 [[case]]
 path = "int_bool_conversion.pyzen"
 codes = ["E0307"]
+
+[[case]]
+path = "invalid_assignment_target.pyzen"
+codes = ["E1006"]
 
 [[case]]
 path = "invalid_binary.pyzen"
@@ -106,6 +114,10 @@ codes = ["E0304"]
 [[case]]
 path = "list_element_mismatch.pyzen"
 codes = ["E0312"]
+
+[[case]]
+path = "list_index_assign_type.pyzen"
+codes = ["E0301"]
 
 [[case]]
 path = "missing_parameter_type.pyzen"
@@ -190,6 +202,10 @@ codes = ["E0304"]
 [[case]]
 path = "tuple_heterogeneous_for.pyzen"
 codes = ["E0313"]
+
+[[case]]
+path = "tuple_index_assign.pyzen"
+codes = ["E0304"]
 
 [[case]]
 path = "tuple_index_variable.pyzen"

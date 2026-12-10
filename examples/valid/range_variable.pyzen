@@ -1,5 +1,11 @@
-# Tipo range y bucle for.
+# Tipo range con 1, 2 y 3 argumentos en bucle for.
 r: range = range(3)
 
 for i in r:
     print(i)
+
+for j in range(2, 5):
+    print(j)
+
+for k in range(10, 0, -3):
+    print(k)

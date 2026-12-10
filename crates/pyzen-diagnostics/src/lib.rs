@@ -21,6 +21,8 @@
 //! assert!(text.contains("main.pyzen:1:10"));
 //! ```
 
+#![forbid(unsafe_code)]
+
 mod code;
 mod diagnostic;
 mod render;

@@ -1,0 +1,17 @@
+# Lectura de variables globales en funciones y sombreado local.
+FACTOR: int = 10
+MENSAJE: str = "resultado"
+
+
+def escalar(x: int) -> int:
+    return x * FACTOR
+
+
+def con_sombra(x: int) -> int:
+    FACTOR: int = 2
+    return x * FACTOR
+
+
+print(MENSAJE)
+print(escalar(3))
+print(con_sombra(3))

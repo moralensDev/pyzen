@@ -1,8 +1,10 @@
-# Listas homogéneas inmutables.
+# Listas homogéneas mutables por índice.
 numeros: list[int] = [10, 20, 30]
+numeros[1] = 25
 vacia: list[int] = []
 
 print(len(numeros))
 print(numeros[0])
+print(numeros[1])
 print(numeros[2])
 print(len(vacia))

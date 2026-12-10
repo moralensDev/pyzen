@@ -1,10 +1,8 @@
 # Ejemplos de Pyzen
 
-Estos archivos describen el lenguaje **especificado** en la Fase 0. En esta
-entrega no existe lexer, parser, comprobador de tipos ni backend, por lo que
-**ningún ejemplo es ejecutable todavía**.
-
-Se convertirán en pruebas de aceptación de las fases 3-8.
+Estos archivos describen el lenguaje especificado y son verificados
+automáticamente por el frontend (`pyzen-lexer`, `pyzen-parser` y `pyzen-sema`).
+La generación de código y ejecución nativa llegarán en las fases 6-8.
 
 ## Estructura
 
@@ -25,8 +23,9 @@ examples/
 | `conditionals.pyzen` | `if` / `elif` / `else` |
 | `loops.pyzen` | `while`, `for`, `break`, `continue` |
 | `functions.pyzen` | Funciones y referencias hacia adelante |
+| `global_read.pyzen` | Lectura de variables globales y sombreado local |
 | `factorial.pyzen` | Recursión y retorno |
-| `lists.pyzen` | Listas homogéneas |
+| `lists.pyzen` | Listas homogéneas mutables por índice |
 | `tuples.pyzen` | Tuplas heterogéneas |
 | `strings.pyzen` | Cadenas y concatenación |
 | `builtins.pyzen` | `input` y `len` |
@@ -66,7 +65,7 @@ futuro harness deberá comprobar:
 ### Códigos cubiertos
 
 - Lexer: `E0001`, `E0002`, `E0003`, `E0004`, `E0005`, `E0006`.
-- Parser: `E1001`, `E1003`, `E1005`, `E1007`.
+- Parser: `E1001`, `E1003`, `E1005`, `E1006`, `E1007`.
 - Semántica: `E2001`, `E2002`, `E2003`, `E2004`, `E2005`, `E2006`, `E2007`.
 - Tipos: `E0301`, `E0302`, `E0303`, `E0304`, `E0305`, `E0306`, `E0307`,
   `E0308`, `E0309`, `E0311`, `E0312`, `E0313`, `E0314`, `E0315`, `E0317`.

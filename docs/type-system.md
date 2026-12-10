@@ -1,6 +1,6 @@
 # Sistema de tipos de Pyzen 0.1
 
-**Estado:** especificado; el comprobador de tipos aún no está implementado.  
+**Estado:** implementado en `pyzen-sema`.  
 **Documento relacionado:** [language-spec.md](language-spec.md),
 [grammar.md](grammar.md).
 
@@ -23,7 +23,7 @@ anotaciones sin comprobar las expresiones.
 ## 2. Representación de tipos
 
 ```rust
-// Representación conceptual; la implementación real vivirá en pyzen-types.
+// Representación conceptual; la implementación real vive en pyzen-sema.
 enum Type {
     Int,
     Float,
@@ -124,10 +124,11 @@ nueva declaración en un ámbito distinto).
 
 ### 4.6. `list[T]`
 
-- Secuencia homogénea e inmutable en 0.1.
+- Secuencia homogénea de longitud fija con elementos mutables por índice en 0.1.
 - `T` debe ser un tipo válido.
-- Operaciones: `len`, indexación con `int`.
-- No hay `append`, `pop`, asignación por índice, slicing ni concatenación.
+- Operaciones: `len`, indexación con `int` y asignación por índice
+  `xs[i] = valor`.
+- No hay `append`, `pop`, slicing ni concatenación en 0.1.
 - Una lista vacía `[]` requiere un tipo esperado; si no, `E0315`.
 - La igualdad estructural no se admite en 0.1 (`E0317`).
 
@@ -144,7 +145,8 @@ nueva declaración en un ámbito distinto).
 
 ### 4.8. `range`
 
-- Tipo opaco producido por `range(stop: int)`.
+- Tipo opaco producido por `range(stop: int)`, `range(start: int, stop: int)` o
+  `range(start: int, stop: int, step: int)`.
 - Iterable en `for`.
 - No se puede construir directamente, indexar, comparar ni imprimir en 0.1.
 - `len(range)` no se admite en 0.1.
@@ -175,13 +177,17 @@ En el nivel superior:
 
 Dentro de una función:
 
-1. Parámetros y variables locales.
-2. Funciones del módulo.
-3. Builtins.
+1. Parámetros y variables locales (cualquier nombre asignado con `x = ...` o
+   `x: T ...` en el cuerpo de la función pertenece al ámbito local completo).
+2. Variables del módulo (solo lectura de nombres; se permite mutar elementos si
+   la variable es `list[T]`).
+3. Funciones del módulo.
+4. Builtins.
 
-Las **variables de módulo no son visibles dentro de funciones**. Esta es una
-diferencia intencional con Python y evita capturas implícitas y estado global
-mutable.
+Si una función lee una variable de módulo (directa o transitivamente a través de
+otra función), dicha variable debe estar **definidamente asignada** en el punto
+de cualquier llamada de nivel superior a esa función y al final del módulo
+(`E2003`).
 
 Una variable de módulo o una función del módulo puede sombrear un builtin en el
 ámbito de módulo. Una variable local puede sombrear una función del módulo o un
@@ -394,11 +400,19 @@ Errores:
 Γ(x) = T     Γ ⊢ e : T
 ─────────────────────────
 Γ ⊢ x = e      (asignación posterior)
+
+Γ ⊢ obj : list[T]     Γ ⊢ i : int     Γ ⊢ e : T
+───────────────────────────────────────────────
+Γ ⊢ obj[i] = e        (asignación por índice)
 ```
 
 Errores:
 
-- Tipo incompatible: `E0301`.
+- Tipo incompatible en el valor asignado: `E0301`.
+- Índice no `int` en asignación indexada: `E0314`.
+- Asignación indexada sobre `None`: `E0311`.
+- Asignación indexada sobre tipo no mutable por índice (`tuple`, `str`, `int`,
+  `range`, etc.): `E0304`.
 - Redeclaración en el mismo ámbito: `E2002`.
 - Uso antes de asignación definida: `E2003`.
 
@@ -585,7 +599,7 @@ de forma limitada:
 | --- | --- |
 | `print` | Acepta `int`, `float`, `bool` o `str`; devuelve `None` |
 | `len` | Acepta `str`, `list[T]` o `tuple[...]`; devuelve `int` |
-| `range` | Acepta `int`; devuelve `range` |
+| `range` | Acepta 1, 2 o 3 argumentos `int`; devuelve `range` |
 | `int` | Acepta `int` o `float`; devuelve `int` |
 | `float` | Acepta `int` o `float`; devuelve `float` |
 | `str` | Acepta `int`, `float`, `bool` o `str`; devuelve `str` |

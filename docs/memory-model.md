@@ -87,16 +87,19 @@ struct PyzenStr {
 
 ```text
 struct PyzenList {
-    ptr: *const T,
+    ptr: *mut T,
     len: usize,
 }
 ```
 
-- Secuencia homogénea e inmutable en 0.1.
-- Los elementos se almacenan contiguamente.
+- Secuencia homogénea de longitud fija con elementos mutables por índice en 0.1
+  (`xs[i] = valor`).
+- Los elementos se almacenan contiguamente en la arena.
 - `T` puede ser un primitivo o un valor con representación propia.
-- No hay capacidad separada porque no hay crecimiento.
-- La lista se asigna en la arena.
+- No hay capacidad separada porque en 0.1 no hay redimensionamiento dinámico
+  (`append`/`pop`).
+- La lista se asigna en la arena; la mutación por índice sobrescribe la ranura
+  `i` en sitio sin realojar memoria.
 
 ### 3.4. `tuple[T1, ..., Tn]`
 
