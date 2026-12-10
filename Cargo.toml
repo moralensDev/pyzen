@@ -4,6 +4,8 @@ members = [
     "crates/pyzen-source",
     "crates/pyzen-diagnostics",
     "crates/pyzen-lexer",
+    "crates/pyzen-ast",
+    "crates/pyzen-parser",
 ]
 
 [workspace.package]
@@ -17,6 +19,8 @@ authors = ["Pyzen contributors"]
 pyzen-source = { path = "crates/pyzen-source" }
 pyzen-diagnostics = { path = "crates/pyzen-diagnostics" }
 pyzen-lexer = { path = "crates/pyzen-lexer" }
+pyzen-ast = { path = "crates/pyzen-ast" }
+pyzen-parser = { path = "crates/pyzen-parser" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

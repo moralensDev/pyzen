@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "pyzen-ast"
+version = "0.1.0"
+dependencies = [
+ "pyzen-source",
+]
+
+[[package]]
 name = "pyzen-diagnostics"
 version = "0.1.0"
 dependencies = [
@@ -14,6 +21,16 @@ name = "pyzen-lexer"
 version = "0.1.0"
 dependencies = [
  "pyzen-diagnostics",
+ "pyzen-source",
+]
+
+[[package]]
+name = "pyzen-parser"
+version = "0.1.0"
+dependencies = [
+ "pyzen-ast",
+ "pyzen-diagnostics",
+ "pyzen-lexer",
  "pyzen-source",
 ]
 

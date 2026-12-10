@@ -1,0 +1,17 @@
+[package]
+name = "pyzen-parser"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Recursive-descent parser with error recovery for the Pyzen compiler"
+
+[dependencies]
+pyzen-source.workspace = true
+pyzen-diagnostics.workspace = true
+pyzen-lexer.workspace = true
+pyzen-ast.workspace = true
+
+[lints]
+workspace = true
