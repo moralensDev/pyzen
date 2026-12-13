@@ -17,9 +17,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Instalar toolchain desde rust-toolchain.toml
+      - name: Leer versión de rust-toolchain.toml
+        id: toolchain_file
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+          echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
+
+      - name: Instalar toolchain
         uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ steps.toolchain_file.outputs.channel }}
           components: rustfmt, clippy
 
       - name: Caché de Cargo
