@@ -6,37 +6,57 @@ use pyzen_source::SourceFile;
 
 use crate::{Diagnostic, Label, LabelStyle};
 
-/// Renders `diagnostic` against `source` as plain text.
+/// Renders `diagnostic` against `source` as plain text (without ANSI colors).
 #[must_use]
 pub fn render(diagnostic: &Diagnostic, source: &SourceFile) -> String {
     Renderer::new(source).render(diagnostic)
 }
 
-/// A plain-text terminal renderer.
+/// Renders `diagnostic` against `source` with ANSI terminal colors enabled.
+#[must_use]
+pub fn render_ansi(diagnostic: &Diagnostic, source: &SourceFile) -> String {
+    Renderer::new(source).with_ansi(true).render(diagnostic)
+}
+
+/// A terminal renderer supporting plain-text and optional ANSI color output.
 ///
-/// The renderer does not use colors. Tabs are expanded to 8 columns so that
-/// carets line up with the displayed source. Columns count Unicode scalar
-/// values; wide or combining characters may still require terminal-specific
-/// alignment.
+/// Tabs are expanded to 8 columns so that carets line up with the displayed
+/// source. Columns count Unicode scalar values; wide or combining characters
+/// may still require terminal-specific alignment.
 #[derive(Debug)]
 pub struct Renderer<'a> {
     source: &'a SourceFile,
+    ansi: bool,
 }
 
 impl<'a> Renderer<'a> {
-    /// Creates a renderer for `source`.
+    /// Creates a plain-text renderer for `source`.
     #[must_use]
     pub const fn new(source: &'a SourceFile) -> Self {
-        Self { source }
+        Self {
+            source,
+            ansi: false,
+        }
+    }
+
+    /// Enables or disables ANSI color escape sequences.
+    #[must_use]
+    pub const fn with_ansi(mut self, ansi: bool) -> Self {
+        self.ansi = ansi;
+        self
     }
 
     /// Renders a diagnostic.
     #[must_use]
     pub fn render(&self, diagnostic: &Diagnostic) -> String {
         let mut output = String::new();
+        let sev_color = self.severity_ansi(diagnostic.severity());
+        let bold = self.ansi_code("\x1b[1m");
+        let reset = self.ansi_code("\x1b[0m");
+
         let _ = writeln!(
             output,
-            "{}[{}]: {}",
+            "{sev_color}{}[{}]{reset}{bold}: {}{reset}",
             diagnostic.severity().as_str(),
             diagnostic.code(),
             diagnostic.message()
@@ -63,24 +83,42 @@ impl<'a> Renderer<'a> {
 
         let width = self.gutter_width(&labels);
         let pad = " ".repeat(width);
+        let blue = self.ansi_code("\x1b[1;34m");
+        let reset = self.ansi_code("\x1b[0m");
 
         let _ = writeln!(
             output,
-            "{pad}--> {}:{}:{}",
+            "{pad}{blue}-->{reset} {}:{}:{}",
             self.source.name(),
             location.display_line(),
             location.display_column()
         );
-        let _ = writeln!(output, "{pad} |");
+        let _ = writeln!(output, "{pad} {blue}|{reset}");
 
         self.render_labels(&mut output, &labels, width);
 
         if !diagnostic.notes().is_empty() || diagnostic.help().is_some() {
-            let _ = writeln!(output, "{pad} |");
+            let _ = writeln!(output, "{pad} {blue}|{reset}");
             self.render_notes(&mut output, diagnostic, width);
         }
 
         output
+    }
+
+    const fn ansi_code(&self, seq: &'static str) -> &'static str {
+        if self.ansi { seq } else { "" }
+    }
+
+    const fn severity_ansi(&self, severity: crate::Severity) -> &'static str {
+        if !self.ansi {
+            return "";
+        }
+        match severity {
+            crate::Severity::Error => "\x1b[1;31m",
+            crate::Severity::Warning => "\x1b[1;33m",
+            crate::Severity::Note => "\x1b[1;36m",
+            crate::Severity::Help => "\x1b[1;32m",
+        }
     }
 
     fn gutter_width(&self, labels: &[&Label]) -> usize {
@@ -117,9 +155,11 @@ impl<'a> Renderer<'a> {
             };
 
             let display_line = expand_tabs(line_text);
+            let blue = self.ansi_code("\x1b[1;34m");
+            let reset = self.ansi_code("\x1b[0m");
             let _ = writeln!(
                 output,
-                "{:>width$} | {}",
+                "{blue}{:>width$} |{reset} {}",
                 start.display_line(),
                 display_line,
                 width = width
@@ -168,25 +208,39 @@ impl<'a> Renderer<'a> {
         }
 
         let pad = " ".repeat(width);
-        let underline = format!(
-            "{}{}",
-            " ".repeat(start_display),
-            marker.to_string().repeat(caret_len)
-        );
+        let blue = self.ansi_code("\x1b[1;34m");
+        let label_color = match label.style() {
+            LabelStyle::Primary => self.ansi_code("\x1b[1;31m"),
+            LabelStyle::Secondary => self.ansi_code("\x1b[1;34m"),
+        };
+        let reset = self.ansi_code("\x1b[0m");
+        let spaces = " ".repeat(start_display);
+        let carets = marker.to_string().repeat(caret_len);
+
         if message.is_empty() {
-            let _ = writeln!(output, "{pad} | {underline}");
+            let _ = writeln!(
+                output,
+                "{pad} {blue}|{reset} {spaces}{label_color}{carets}{reset}"
+            );
         } else {
-            let _ = writeln!(output, "{pad} | {underline} {message}");
+            let _ = writeln!(
+                output,
+                "{pad} {blue}|{reset} {spaces}{label_color}{carets} {message}{reset}"
+            );
         }
     }
 
     fn render_notes(&self, output: &mut String, diagnostic: &Diagnostic, width: usize) {
         let pad = " ".repeat(width);
+        let blue = self.ansi_code("\x1b[1;34m");
+        let cyan = self.ansi_code("\x1b[1;36m");
+        let green = self.ansi_code("\x1b[1;32m");
+        let reset = self.ansi_code("\x1b[0m");
         for note in diagnostic.notes() {
-            let _ = writeln!(output, "{pad} = nota: {note}");
+            let _ = writeln!(output, "{pad} {blue}={reset} {cyan}nota{reset}: {note}");
         }
         if let Some(help) = diagnostic.help() {
-            let _ = writeln!(output, "{pad} = ayuda: {help}");
+            let _ = writeln!(output, "{pad} {blue}={reset} {green}ayuda{reset}: {help}");
         }
     }
 }
@@ -430,5 +484,16 @@ mod tests {
         assert_eq!(display_column("\tfoo", 0), 0);
         assert_eq!(display_column("\tfoo", 1), 8);
         assert_eq!(display_column("\tfoo", 4), 11);
+    }
+
+    #[test]
+    fn renders_ansi_colors_when_enabled() {
+        let source = SourceFile::new("main.pyzen", "x: int = \"no\"\n");
+        let diagnostic = Diagnostic::error(codes::E0301_TYPE_MISMATCH_ASSIGNMENT, "error de tipo")
+            .with_label(Span::new(9, 13), "str")
+            .with_help("usa int");
+        let colored = super::render_ansi(&diagnostic, &source);
+        assert!(colored.contains("\x1b[1;31merror[E0301]\x1b[0m"));
+        assert!(colored.contains("\x1b[1;34m-->\x1b[0m main.pyzen:1:10"));
     }
 }

@@ -25,8 +25,10 @@
 
 mod code;
 mod diagnostic;
+mod json;
 mod render;
 
 pub use code::{DiagnosticCode, codes};
 pub use diagnostic::{Diagnostic, Label, LabelStyle, Severity};
-pub use render::{Renderer, render};
+pub use json::{render_json, render_json_array};
+pub use render::{Renderer, render, render_ansi};

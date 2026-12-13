@@ -31,6 +31,17 @@ impl Severity {
         }
     }
 
+    /// Returns the locale-independent identifier used in JSON/editor payloads.
+    #[must_use]
+    pub const fn as_machine_str(self) -> &'static str {
+        match self {
+            Self::Error => "error",
+            Self::Warning => "warning",
+            Self::Note => "note",
+            Self::Help => "help",
+        }
+    }
+
     /// Returns whether this severity represents an error.
     #[must_use]
     pub const fn is_error(self) -> bool {
@@ -51,6 +62,17 @@ pub enum LabelStyle {
     Primary,
     /// Additional context.
     Secondary,
+}
+
+impl LabelStyle {
+    /// Returns the locale-independent identifier used in JSON/editor payloads.
+    #[must_use]
+    pub const fn as_machine_str(self) -> &'static str {
+        match self {
+            Self::Primary => "primary",
+            Self::Secondary => "secondary",
+        }
+    }
 }
 
 /// A message attached to a source range.
