@@ -17,6 +17,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pyzen-ir"
+version = "0.1.0"
+dependencies = [
+ "pyzen-ast",
+ "pyzen-diagnostics",
+ "pyzen-sema",
+ "pyzen-source",
+]
+
+[[package]]
 name = "pyzen-lexer"
 version = "0.1.0"
 dependencies = [

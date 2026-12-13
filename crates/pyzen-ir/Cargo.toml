@@ -1,0 +1,17 @@
+[package]
+name = "pyzen-ir"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Typed control-flow intermediate representation (IR), verifier, and AST lowering for Pyzen"
+
+[dependencies]
+pyzen-source.workspace = true
+pyzen-diagnostics.workspace = true
+pyzen-ast.workspace = true
+pyzen-sema.workspace = true
+
+[lints]
+workspace = true
