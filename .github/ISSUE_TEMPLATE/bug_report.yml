@@ -1,0 +1,41 @@
+name: Bug / Soundness Report
+description: Reportar un fallo del compilador, error de diagnóstico o agujero en tipos/IR
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Componente afectado / Component
+      options:
+        - pyzen-source / pyzen-diagnostics (Fases 1-2)
+        - pyzen-lexer (Fase 3)
+        - pyzen-ast / pyzen-parser (Fase 4)
+        - pyzen-sema (Fase 5 — Tipos y ámbitos)
+        - pyzen-ir (Fase 6 — IR y verificador)
+        - Documentación / Especificación
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Programa mínimo reproducible (.pyzen)
+      description: Pega el código `.pyzen` más pequeño que demuestre el problema.
+      placeholder: |
+        def ejemplo(x: int) -> int:
+            return x
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Comportamiento esperado (según docs/language-spec.md)
+      placeholder: "Debería emitir el código E0301 en la línea 2..."
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Comportamiento actual
+    validations:
+      required: true

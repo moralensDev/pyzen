@@ -1,8 +1,9 @@
 # Arquitectura del compilador Pyzen
 
-**Estado:** frontend y sistema de tipos implementados (`pyzen-source`,
-`pyzen-diagnostics`, `pyzen-lexer`, `pyzen-ast`, `pyzen-parser`, `pyzen-sema`);
-IR, backend y runtime planificados.
+**Estado:** frontend, sistema de tipos e IR verificada implementados
+(`pyzen-source`, `pyzen-diagnostics`, `pyzen-lexer`, `pyzen-ast`,
+`pyzen-parser`, `pyzen-sema`, `pyzen-ir`); backend Cranelift y runtime
+planificados para las Fases 7-8.
 
 ## 1. Visión general
 
@@ -114,11 +115,20 @@ Responsabilidad:
 - Inferencia local, comprobación de expresiones e instrucciones, asignación
   definida y análisis conservador de rutas de retorno.
 
+#### `pyzen-ir`
+
+Responsabilidad:
+
+- Representación intermedia independiente del AST con bloques básicos (`bb0`,
+  `bb1`, ...), instrucciones monomórficas y terminadores explícitos.
+- Traducción completa de Pyzen 0.1 desde el AST y el `SemanticModel`.
+- Formato textual determinista (`format_module`) y verificador interno
+  (`verify_module`: `E4001`, `E4002`, `E4003`).
+
 ### 3.2. Planificadas
 
 | Crate | Responsabilidad | Fase |
 | --- | --- | --- |
-| `pyzen-ir` | IR propia, verificador, formato textual y optimizaciones (Fases 6 y 9) | 6, 9 |
 | `pyzen-codegen` | Traducción a Cranelift, archivo objeto y enlazado (Fases 7 y 8) | 7, 8 |
 | `pyzen-runtime` | Arena de memoria, E/S, cadenas, listas y errores de runtime | 8, 11 |
 | `pyzen-cli` | Orquestación del pipeline, CLI `pyzen` y proyectos | 10, 12 |

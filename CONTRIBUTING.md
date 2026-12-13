@@ -36,8 +36,9 @@ El script `./scripts/test.sh` ejecuta las cuatro.
 ## Estilo de código
 
 - Rust idiomático y formateado con `rustfmt`.
-- Sin `unsafe` en el compilador. El workspace lo prohíbe con
-  `unsafe_code = "forbid"`.
+- Sin `unsafe` en las crates del compilador puro (`#![forbid(unsafe_code)]`), y
+  `unsafe_code = "deny"` a nivel workspace para que el futuro runtime nativo
+  solo pueda usar bloques `unsafe` encapsulados y justificados con `// SAFETY:`.
 - Evitar `unwrap()` y `expect()` en rutas que procesan entrada no confiable.
 - Errores estructurados mediante `Result` y diagnósticos, no pánicos.
 - Documentar APIs públicas; el workspace emite avisos por documentación faltante.
@@ -63,6 +64,16 @@ fix(parser): conservar la precedencia de comparaciones
 docs(spec): aclarar el alcance de las listas
 test(types): añadir caso negativo de retorno incompatible
 ```
+
+## Gobernanza y Comunidad
+
+Consulta también:
+
+- [GOVERNANCE.md](GOVERNANCE.md): reglas innegociables de arquitectura, fases y
+  proceso RFC/ADR.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): estándares de convivencia técnica.
+- [SECURITY.md](SECURITY.md): política de seguridad y reporte de fallos de
+  solidez (*soundness*).
 
 ## Licencia
 

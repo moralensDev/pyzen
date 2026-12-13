@@ -10,6 +10,7 @@ Las pruebas implementadas viven en cada crate:
 - `crates/pyzen-ast/src/` (nodos sintácticos y operadores).
 - `crates/pyzen-parser/src/` y `tests/` (precedencia, bloques, asignación indexada y recuperación).
 - `crates/pyzen-sema/src/` y `tests/examples_harness.rs` (tipos, ámbitos, globales, flujo y validación completa de `examples/`).
+- `crates/pyzen-ir/src/` y `tests/ir_examples.rs` (bajada a IR, formato textual, verificador interno de IR y validación de todos los ejemplos válidos y de runtime).
 
 Este directorio `tests/` de la raíz se reserva para:
 

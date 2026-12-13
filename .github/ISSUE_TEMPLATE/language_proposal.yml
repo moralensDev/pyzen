@@ -1,0 +1,32 @@
+name: Language / Architecture Proposal (RFC)
+description: Proponer una decisión semántica, mejora de arquitectura o trabajo de una fase
+title: "[RFC]: "
+labels: ["proposal"]
+body:
+  - type: input
+    id: phase
+    attributes:
+      label: Fase correspondiente en docs/roadmap.md
+      placeholder: "Ej. Fase 7 (Backend Cranelift) o Fase 13 (Clases)"
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivación técnica / Problem Statement
+      description: ¿Qué problema real resuelve y cómo encaja con la filosofía de Pyzen (sintaxis Python + tipado estático estricto + compilación nativa)?
+    validations:
+      required: true
+  - type: textarea
+    id: design
+    attributes:
+      label: Especificación propuesta (Gramática, Tipos, IR y Runtime)
+      description: Detalla reglas estáticas, códigos de diagnóstico y diferencias frente a Python.
+    validations:
+      required: true
+  - type: textarea
+    id: limitations
+    attributes:
+      label: Alternativas descartadas y limitaciones
+    validations:
+      required: true

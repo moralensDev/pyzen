@@ -9,6 +9,18 @@ y el proyecto utiliza versionado semántico.
 
 ### Añadido
 
+- Cierre completo de `pyzen-diagnostics` (Fase 2): serialización JSON RFC 8259
+  sin dependencias externas (`render_json`, `render_json_array`) para editores y
+  soporte opcional de colores ANSI (`render_ansi`, `Renderer::with_ansi`).
+- `pyzen-ir` (Fase 6): representación intermedia propia basada en bloques
+  básicos (CFG) e instrucciones monomórficas, traducción completa de Pyzen 0.1
+  (incluidos `and`/`or` con cortocircuito y bucles `for` sobre `range`,
+  `list[T]` y `tuple` homogéneas), formato textual determinista y verificador
+  interno (`E4001`, `E4002`, `E4003`) validado contra todos los ejemplos.
+- Gobernanza Open Source estricta (`GOVERNANCE.md`, `CODE_OF_CONDUCT.md`,
+  `SECURITY.md`, plantillas obligatorias de PR e Issues en `.github/`), resumen
+  técnico ejecutivo en inglés (`docs/TECHNICAL_OVERVIEW_EN.md`) y guía de
+  difusión (`docs/OPEN_SOURCE_STRATEGY_AND_OUTREACH.md`).
 - Inicialización del repositorio Git con historial limpio por fases.
 - Confirmación de las decisiones semánticas de Pyzen 0.1 en `docs/decisions.md`
   y `docs/pending-decisions.md`:
@@ -43,7 +55,7 @@ y el proyecto utiliza versionado semántico.
 
 ### Limitaciones conocidas
 
-- Todavía no existen `pyzen-ir` (Fase 6), `pyzen-codegen` con Cranelift (Fase 7),
-  `pyzen-runtime` (Fase 8) ni la CLI `pyzen` (Fase 10).
-- Los ejemplos son verificados estáticamente por el frontend completo, pero aún
-  no se compilan a ejecutables nativos.
+- Todavía no existen `pyzen-codegen` con Cranelift (Fase 7), `pyzen-runtime`
+  (Fase 8), el optimizador de IR (Fase 9) ni la CLI `pyzen` (Fase 10).
+- Los ejemplos son verificados estáticamente y traducidos a IR verificada, pero
+  aún no se compilan a ejecutables nativos.

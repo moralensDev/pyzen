@@ -1,6 +1,6 @@
 # Roadmap de Pyzen
 
-**Última actualización:** segunda entrega — Hitos A y B completados (Fases 0 a 5).
+**Última actualización:** tercera entrega — Fases 0 a 6 completadas al 100 %.
 
 ## 1. Estado de las fases
 
@@ -8,11 +8,11 @@
 | --- | --- | --- | --- |
 | 0 | Especificación del lenguaje | Completada | — |
 | 1 | Workspace de Rust y pruebas | Completada | 0 |
-| 2 | Sistema de diagnósticos | Completada para terminal/frontend (JSON/color diferidos a CLI/IDE) | 1 |
+| 2 | Sistema de diagnósticos | Completada (`pyzen-diagnostics`: terminal, ANSI y JSON) | 1 |
 | 3 | Lexer | Completada (`pyzen-lexer`) | 1, 2 |
 | 4 | Parser y AST | Completada (`pyzen-ast`, `pyzen-parser`) | 2, 3 |
 | 5 | Sistema de tipos y análisis semántico | Completada (`pyzen-sema`) | 2, 4 |
-| 6 | IR propia | Pendiente | 5 |
+| 6 | IR propia | Completada (`pyzen-ir`: CFG, impresor y verificador) | 5 |
 | 7 | Backend Cranelift | Pendiente | 6 |
 | 8 | Runtime y ejecutables | Pendiente | 7 |
 | 9 | Optimizaciones | Pendiente | 8 |
@@ -76,11 +76,13 @@ Criterios:
 - [x] CI con las mismas comprobaciones.
 - [x] Instrucciones de instalación documentadas.
 
-## 4. Fases 2 a 5 — Frontend y sistema de tipos
+## 4. Fases 2 a 6 — Frontend completo, Diagnósticos JSON e IR verificada
 
 Entregado:
 
-- `pyzen-diagnostics` integrado con lexer, parser y análisis semántico.
+- `pyzen-diagnostics` completada al 100 %: modelo, renderizado en terminal (sin
+  y con color ANSI), serialización JSON RFC 8259 e integración en todo el
+  compilador.
 - `pyzen-lexer`: tokens, literales en todas las bases, cadenas, comentarios,
   continuación en `()`/`[]` y pila `INDENT`/`DEDENT`.
 - `pyzen-ast` y `pyzen-parser`: descenso recursivo, precedencia completa,
@@ -88,25 +90,19 @@ Entregado:
 - `pyzen-sema`: representación de tipos, firmas, lectura segura de globales,
   `range` de 1 a 3 argumentos, inferencia local, asignación definida y rutas de
   retorno.
+- `pyzen-ir`: representación intermedia monomórfica con bloques básicos,
+  traducción completa desde el AST tipado, representación textual determinista y
+  verificador interno (`E4001`–`E4003`).
 - Harness automático sobre los 28 ejemplos válidos, 64 casos inválidos y 7 de
   runtime.
 
-Mejoras de presentación diferidas a las fases 10 y 15 (CLI y editores):
+## 5. Próximos pasos (en orden estricto, sin saltar fases)
 
-- Salida JSON para editores / LSP.
-- Colores ANSI opcionales.
-- Subrayado multilínea extendido.
-
-## 5. Próximos pasos
-
-Orden recomendado:
-
-1. Definir e implementar la IR propia y su verificador (`pyzen-ir`, Fase 6).
-2. Implementar el backend Cranelift para primitivos (`pyzen-codegen`, Fase 7).
-3. Implementar el runtime mínimo con arena y el enlazado de ejecutables
-   (`pyzen-runtime`, Fase 8).
-4. Añadir optimizaciones conservadoras sobre la IR (Fase 9).
-5. Exponer la CLI `pyzen` (`check`, `build`, `run`, Fase 10).
+1. Implementar el backend Cranelift (`pyzen-codegen`, **Fase 7**).
+2. Implementar el runtime nativo con arena y el enlazado de ejecutables
+   (`pyzen-runtime`, **Fase 8**).
+3. Implementar optimizaciones conservadoras sobre `pyzen-ir` (**Fase 9**).
+4. Exponer la CLI `pyzen` (`check`, `build`, `run`, `doctor`, **Fase 10**).
 
 No se debe empezar el backend antes de que la verificación de tipos y la IR sean
 válidas.

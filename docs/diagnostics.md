@@ -1,7 +1,8 @@
 # Sistema de diagnósticos de Pyzen
 
-**Estado:** modelo y renderizado implementados en `pyzen-diagnostics` e
-integrados en `pyzen-lexer`, `pyzen-parser` y `pyzen-sema`.
+**Estado:** Fase 2 completada al 100 % en `pyzen-diagnostics` (terminal en texto
+plano, colores ANSI opcionales y serialización JSON RFC 8259) e integrada con
+`pyzen-lexer`, `pyzen-parser`, `pyzen-sema` y `pyzen-ir`.
 
 ## 1. Objetivos
 
@@ -245,17 +246,17 @@ Implementado:
 
 - `Diagnostic`, `Severity`, `Label`, `LabelStyle`.
 - Catálogo de códigos.
-- Renderizado en terminal sin color.
-- Soporte de etiquetas primarias y secundarias.
-- Soporte de notas y ayudas.
+- Renderizado en terminal sin color (`render`) y con colores ANSI opcionales
+  (`render_ansi`, `Renderer::with_ansi`).
+- Serialización JSON RFC 8259 sin dependencias externas (`render_json`,
+  `render_json_array`) con posiciones de byte y línea/columna base 1.
+- Soporte de etiquetas primarias y secundarias, notas y ayudas.
 - Pruebas unitarias y de integración.
-- Integración completa con `pyzen-lexer`, `pyzen-parser` y `pyzen-sema` validada
-  contra los 64 casos de `examples/invalid/cases.toml`.
+- Integración completa con `pyzen-lexer`, `pyzen-parser`, `pyzen-sema` y
+  `pyzen-ir`.
 
-Pendiente (fases de CLI y editores):
+Mejoras futuras para fases de producto (Fases 15-18):
 
-- Serialización JSON.
-- Colores.
-- Etiquetas multilínea completas.
-- Localización.
-- LSP.
+- Etiquetas multilínea expandidas.
+- Internacionalización de mensajes.
+- Servidor LSP dedicado.
