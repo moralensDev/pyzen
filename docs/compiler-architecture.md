@@ -1,9 +1,9 @@
 # Arquitectura del compilador Pyzen
 
-**Estado:** frontend, sistema de tipos e IR verificada implementados
-(`pyzen-source`, `pyzen-diagnostics`, `pyzen-lexer`, `pyzen-ast`,
-`pyzen-parser`, `pyzen-sema`, `pyzen-ir`); backend Cranelift y runtime
-planificados para las Fases 7-8.
+**Estado:** frontend, sistema de tipos, IR verificada y backend Cranelift para
+primitivos implementados (`pyzen-source`, `pyzen-diagnostics`, `pyzen-lexer`,
+`pyzen-ast`, `pyzen-parser`, `pyzen-sema`, `pyzen-ir`, `pyzen-codegen`); runtime
+de arena y enlazado autónomo planificados para la Fase 8.
 
 ## 1. Visión general
 
@@ -125,12 +125,22 @@ Responsabilidad:
 - Formato textual determinista (`format_module`) y verificador interno
   (`verify_module`: `E4001`, `E4002`, `E4003`).
 
+#### `pyzen-codegen`
+
+Responsabilidad:
+
+- Verificación previa de `pyzen-ir` y comprobación de restricciones del backend
+  (`E5001`).
+- Traducción a Cranelift CLIF y generación de archivos objeto nativos `.o`
+  (actualmente para `int`, `float`, `bool`, `None`, globales, funciones y flujo
+  de control con trampas `E6001`/`E6002`; cadenas, colecciones y enlazado se
+  completan en la Fase 8).
+
 ### 3.2. Planificadas
 
 | Crate | Responsabilidad | Fase |
 | --- | --- | --- |
-| `pyzen-codegen` | Traducción a Cranelift, archivo objeto y enlazado (Fases 7 y 8) | 7, 8 |
-| `pyzen-runtime` | Arena de memoria, E/S, cadenas, listas y errores de runtime | 8, 11 |
+| `pyzen-runtime` | Arena de memoria, E/S, cadenas, listas, tuplas y errores de runtime | 8, 11 |
 | `pyzen-cli` | Orquestación del pipeline, CLI `pyzen` y proyectos | 10, 12 |
 
 No se crearán crates vacías. Cada crate se añadirá cuando tenga una

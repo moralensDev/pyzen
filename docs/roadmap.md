@@ -1,6 +1,6 @@
 # Roadmap de Pyzen
 
-**Última actualización:** tercera entrega — Fases 0 a 6 completadas al 100 %.
+**Última actualización:** cuarta entrega — Fases 0 a 7 completadas.
 
 ## 1. Estado de las fases
 
@@ -13,7 +13,7 @@
 | 4 | Parser y AST | Completada (`pyzen-ast`, `pyzen-parser`) | 2, 3 |
 | 5 | Sistema de tipos y análisis semántico | Completada (`pyzen-sema`) | 2, 4 |
 | 6 | IR propia | Completada (`pyzen-ir`: CFG, impresor y verificador) | 5 |
-| 7 | Backend Cranelift | Pendiente | 6 |
+| 7 | Backend Cranelift | Completada (`pyzen-codegen`: primitivos, flujo y archivos `.o`) | 6 |
 | 8 | Runtime y ejecutables | Pendiente | 7 |
 | 9 | Optimizaciones | Pendiente | 8 |
 | 10 | CLI y experiencia de desarrollo | Pendiente | 5-8 |
@@ -98,11 +98,11 @@ Entregado:
 
 ## 5. Próximos pasos (en orden estricto, sin saltar fases)
 
-1. Implementar el backend Cranelift (`pyzen-codegen`, **Fase 7**).
-2. Implementar el runtime nativo con arena y el enlazado de ejecutables
-   (`pyzen-runtime`, **Fase 8**).
-3. Implementar optimizaciones conservadoras sobre `pyzen-ir` (**Fase 9**).
-4. Exponer la CLI `pyzen` (`check`, `build`, `run`, `doctor`, **Fase 10**).
+1. Implementar `pyzen-runtime` (arena de memoria, cadenas, listas, tuplas,
+   `range`, E/S y diagnósticos `E6001`–`E6005`) y ampliar `pyzen-codegen` con el
+   enlazado completo de ejecutables nativos (**Fase 8**).
+2. Implementar optimizaciones conservadoras sobre `pyzen-ir` (**Fase 9**).
+3. Exponer la CLI `pyzen` (`check`, `build`, `run`, `doctor`, **Fase 10**).
 
 No se debe empezar el backend antes de que la verificación de tipos y la IR sean
 válidas.

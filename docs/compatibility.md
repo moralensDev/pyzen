@@ -1,8 +1,10 @@
 # Compatibilidad con Python
 
-**Estado:** el análisis léxico, sintáctico y de tipos (Fases 3-5) está
-implementado y probado para todas las construcciones de 0.1; la generación de
-código nativo y ejecución (Fases 6-8) está pendiente.
+**Estado:** el análisis léxico, sintáctico, de tipos y la IR (Fases 3-6) están
+implementados para todo el lenguaje 0.1, y el backend Cranelift (Fase 7) ya
+genera archivos objeto `.o` nativos verificados en CPU para todas las
+construcciones numéricas, booleanas y de flujo de control; el runtime de arena
+para cadenas/colecciones y el enlazado autónomo llegan en la Fase 8.
 
 ## 1. Objetivo de compatibilidad
 
@@ -36,32 +38,32 @@ código nativo en las Fases 7-8.
 
 | Construcción | Estado | Implementado |
 | --- | --- | --- |
-| Literales enteros decimales/hex/oct/bin | Especificado | Frontend (Fases 3-5) |
-| Literales flotantes | Especificado | Frontend (Fases 3-5) |
-| Booleanos `True`/`False` | Especificado | Frontend (Fases 3-5) |
-| Cadenas de una línea | Especificado | Frontend (Fases 3-5) |
-| `None` | Especificado | Frontend (Fases 3-5) |
-| Variables con anotación | Especificado | Frontend (Fases 3-5) |
-| Variables con tipo inferido en la primera asignación | Especificado | Frontend (Fases 3-5) |
-| Asignación y reasignación con tipo fijo | Especificado | Frontend (Fases 3-5) |
-| Operadores `+ - * / // %` | Especificado | Frontend (Fases 3-5) |
-| Comparaciones `== != < <= > >=` | Especificado | Frontend (Fases 3-5) |
-| Operadores `and`, `or`, `not` | Especificado | Frontend (Fases 3-5) |
-| `if` / `elif` / `else` | Especificado | Frontend (Fases 3-5) |
-| `while` | Especificado | Frontend (Fases 3-5) |
-| `for` sobre `range`, listas y tuplas homogéneas | Especificado | Frontend (Fases 3-5) |
-| `break`, `continue`, `pass` | Especificado | Frontend (Fases 3-5) |
-| Funciones con parámetros y retorno tipados | Especificado | Frontend (Fases 3-5) |
-| Lectura segura de variables globales en funciones | Especificado | Frontend (Fases 3-5) |
-| Recursión | Especificado | Frontend (Fases 3-5) |
-| Referencias hacia adelante entre funciones | Especificado | Frontend (Fases 3-5) |
-| Listas homogéneas mutables por índice (`xs[i] = v`) | Especificado | Frontend (Fases 3-5) |
-| Tuplas heterogéneas inmutables | Especificado | Frontend (Fases 3-5) |
-| Cadenas inmutables | Especificado | Frontend (Fases 3-5) |
-| `print`, `len`, `range`, `int`, `float`, `str`, `input` | Especificado | Frontend (Fases 3-5) |
-| Comentarios de línea | Especificado | Frontend (Fases 3-5) |
-| Indentación con espacios o tabuladores | Especificado | Frontend (Fases 3-5) |
-| Continuación implícita dentro de corchetes | Especificado | Frontend (Fases 3-5) |
+| Literales enteros decimales/hex/oct/bin | Especificado | Nativo `.o` (Fase 7) |
+| Literales flotantes | Especificado | Nativo `.o` (Fase 7) |
+| Booleanos `True`/`False` | Especificado | Nativo `.o` (Fase 7) |
+| Cadenas de una línea | Especificado | Frontend + IR (Fases 3-6) |
+| `None` | Especificado | Nativo `.o` (Fase 7) |
+| Variables con anotación | Especificado | Nativo `.o` (primitivos, Fase 7) |
+| Variables con tipo inferido en la primera asignación | Especificado | Nativo `.o` (primitivos, Fase 7) |
+| Asignación y reasignación con tipo fijo | Especificado | Nativo `.o` (primitivos, Fase 7) |
+| Operadores `+ - * / // %` | Especificado | Nativo `.o` (numéricos, Fase 7) |
+| Comparaciones `== != < <= > >=` | Especificado | Nativo `.o` (primitivos, Fase 7) |
+| Operadores `and`, `or`, `not` | Especificado | Nativo `.o` (Fase 7) |
+| `if` / `elif` / `else` | Especificado | Nativo `.o` (Fase 7) |
+| `while` | Especificado | Nativo `.o` (Fase 7) |
+| `for` sobre `range`, listas y tuplas homogéneas | Especificado | Frontend + IR (Fases 3-6) |
+| `break`, `continue`, `pass` | Especificado | Nativo `.o` (Fase 7) |
+| Funciones con parámetros y retorno tipados | Especificado | Nativo `.o` (primitivos, Fase 7) |
+| Lectura segura de variables globales en funciones | Especificado | Nativo `.o` (primitivos, Fase 7) |
+| Recursión | Especificado | Nativo `.o` (Fase 7) |
+| Referencias hacia adelante entre funciones | Especificado | Nativo `.o` (Fase 7) |
+| Listas homogéneas mutables por índice (`xs[i] = v`) | Especificado | Frontend + IR (Fases 3-6) |
+| Tuplas heterogéneas inmutables | Especificado | Frontend + IR (Fases 3-6) |
+| Cadenas inmutables | Especificado | Frontend + IR (Fases 3-6) |
+| `print`, `len`, `range`, `int`, `float`, `str`, `input` | Especificado | `print`/`int`/`float` en `.o` (Fase 7); resto en IR (Fase 6) |
+| Comentarios de línea | Especificado | Nativo `.o` (Fase 7) |
+| Indentación con espacios o tabuladores | Especificado | Nativo `.o` (Fase 7) |
+| Continuación implícita dentro de corchetes | Especificado | Nativo `.o` (Fase 7) |
 
 ## 4. Diferencias intencionales
 

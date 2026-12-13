@@ -8,6 +8,7 @@ members = [
     "crates/pyzen-parser",
     "crates/pyzen-sema",
     "crates/pyzen-ir",
+    "crates/pyzen-codegen",
 ]
 
 [workspace.package]
@@ -26,6 +27,14 @@ pyzen-ast = { path = "crates/pyzen-ast" }
 pyzen-parser = { path = "crates/pyzen-parser" }
 pyzen-sema = { path = "crates/pyzen-sema" }
 pyzen-ir = { path = "crates/pyzen-ir" }
+pyzen-codegen = { path = "crates/pyzen-codegen" }
+cranelift-codegen = "0.121.2"
+cranelift-frontend = "0.121.2"
+cranelift-module = "0.121.2"
+cranelift-object = "0.121.2"
+cranelift-native = "0.121.2"
+target-lexicon = "0.13.6"
+object = { version = "0.36.7", default-features = false, features = ["read", "std"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

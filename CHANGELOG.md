@@ -9,6 +9,13 @@ y el proyecto utiliza versionado semántico.
 
 ### Añadido
 
+- `pyzen-codegen` (Fase 7): backend nativo con Cranelift (`0.121.2`) y
+  `#![forbid(unsafe_code)]` que traduce `pyzen-ir` verificada a archivos objeto
+  relocalizables `.o` (ELF/COFF/Mach-O) para tipos primitivos (`int`, `float`,
+  `bool`, `None`), funciones, recursión, variables globales, flujo de control,
+  división entera/módulo con semántica de piso de Python y trampas exactas de
+  división por cero (`E6001`) y desbordamiento `i64` (`E6002`), más rechazo
+  limpio `E5001` para tipos de arena diferidos a la Fase 8.
 - Cierre completo de `pyzen-diagnostics` (Fase 2): serialización JSON RFC 8259
   sin dependencias externas (`render_json`, `render_json_array`) para editores y
   soporte opcional de colores ANSI (`render_ansi`, `Renderer::with_ansi`).
@@ -55,7 +62,6 @@ y el proyecto utiliza versionado semántico.
 
 ### Limitaciones conocidas
 
-- Todavía no existen `pyzen-codegen` con Cranelift (Fase 7), `pyzen-runtime`
-  (Fase 8), el optimizador de IR (Fase 9) ni la CLI `pyzen` (Fase 10).
-- Los ejemplos son verificados estáticamente y traducidos a IR verificada, pero
-  aún no se compilan a ejecutables nativos.
+- Todavía no existen `pyzen-runtime` ni el enlazado autónomo de ejecutables con
+  cadenas/colecciones en arena (Fase 8), el optimizador de IR (Fase 9) ni la CLI
+  `pyzen` (Fase 10).

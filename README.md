@@ -6,14 +6,15 @@ Pyzen es un lenguaje de programación con sintaxis de Python, tipado estático
 obligatorio y compilación a ejecutables nativos. El compilador se implementa en
 Rust y el backend previsto utiliza Cranelift.
 
-> **Estado actual: Fases 0 a 6 completadas (Frontend completo, Diagnósticos JSON/ANSI e IR propia verificada).**
-> El compilador ya dispone de diagnósticos estructurados con salida en terminal
-> (texto plano y ANSI) y JSON RFC 8259 para editores, lexer con indentación,
-> AST, parser con recuperación de errores, comprobador estático de tipos y flujo
-> (`pyzen-sema`) y representación intermedia propia con bloques básicos y
-> verificador interno (`pyzen-ir`).
-> Todavía **no** están implementados el backend Cranelift (Fase 7), el runtime
-> nativo (Fase 8), las optimizaciones (Fase 9) ni la CLI `pyzen` (Fase 10).
+> **Estado actual: Fases 0 a 7 completadas (Frontend completo, IR verificada y Backend Cranelift emitiendo archivos objeto `.o`).**
+> El compilador dispone de diagnósticos estructurados (terminal, ANSI y JSON),
+> lexer con indentación, AST, parser con recuperación, comprobador estático de
+> tipos y flujo (`pyzen-sema`), representación intermedia CFG con verificador
+> (`pyzen-ir`) y backend nativo Cranelift (`pyzen-codegen`) generando archivos
+> objeto `.o` reales y probados en CPU para tipos primitivos (`int`, `float`,
+> `bool`, `None`), funciones, recursión y flujo de control.
+> Todavía **no** están implementados el runtime nativo completo con arena y
+> enlazado autónomo (Fase 8), las optimizaciones (Fase 9) ni la CLI `pyzen` (Fase 10).
 
 ## Qué contiene el repositorio
 
@@ -25,8 +26,8 @@ Rust y el backend previsto utiliza Cranelift.
   [SECURITY.md](SECURITY.md) y plantillas obligatorias de PR/Issues).
 - Suite de conformidad en `examples/` (28 programas válidos, 64 inválidos con
   código esperado en `cases.toml` y 7 casos de error en tiempo de ejecución).
-- Workspace de Cargo con siete crates reales, sin dependencias externas y con
-  `#![forbid(unsafe_code)]`:
+- Workspace de Cargo con ocho crates reales con `#![forbid(unsafe_code)]` (las
+  siete primeras sin dependencias externas; `pyzen-codegen` sobre Cranelift):
   - `pyzen-source`: archivos fuente, spans y conversión de offsets a línea/columna.
   - `pyzen-diagnostics`: modelo estructurado, renderizado en terminal (plano/ANSI) y serialización JSON RFC 8259.
   - `pyzen-lexer`: análisis léxico UTF-8, literales numéricos/cadenas y pila `INDENT`/`DEDENT`.
@@ -34,6 +35,7 @@ Rust y el backend previsto utiliza Cranelift.
   - `pyzen-parser`: parser por descenso recursivo, precedencia y recuperación de errores.
   - `pyzen-sema`: tipos estáticos, ámbitos, lectura verificada de globales, mutación de listas por índice, asignación definida y análisis de retornos.
   - `pyzen-ir`: representación intermedia CFG monomórfica, traducción desde el AST tipado, impresor textual y verificador interno (`E4001`–`E4003`).
+  - `pyzen-codegen`: backend Cranelift (`0.121.2`) que traduce `pyzen-ir` verificada a archivos objeto nativos `.o` con aritmética `i64` comprobada (`E6001`/`E6002`).
 - Sistema de pruebas unitarias y de conformidad, scripts reproducibles e integración continua.
 
 ## Requisitos
@@ -83,6 +85,7 @@ crates/pyzen-ast/          Árbol de sintaxis abstracta (AST)
 crates/pyzen-parser/       Parser recursivo con recuperación de errores
 crates/pyzen-sema/         Tipos estáticos, ámbitos y análisis de flujo
 crates/pyzen-ir/           IR propia con bloques básicos y verificador interno
+crates/pyzen-codegen/      Backend Cranelift y emisión de archivos objeto (.o)
 examples/                  Suite de conformidad del lenguaje (valid/invalid/runtime)
 tests/                     Estrategia de pruebas y futuros fixtures nativos
 scripts/                   Build y comprobaciones reproducibles
@@ -105,6 +108,7 @@ scripts/                   Build y comprobaciones reproducibles
 - [Revisión de la Fase 0](docs/phase-0-review.md)
 - [Revisión de las Fases 2-5 (Frontend y Tipos)](docs/phase-5-review.md)
 - [Revisión de la Fase 6 e integración JSON/Open Source](docs/phase-6-review.md)
+- [Revisión de la Fase 7 (Backend Cranelift)](docs/phase-7-review.md)
 - [Technical Overview (English)](docs/TECHNICAL_OVERVIEW_EN.md)
 - [Estrategia Open Source y difusión técnica](docs/OPEN_SOURCE_STRATEGY_AND_OUTREACH.md)
 

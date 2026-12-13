@@ -396,3 +396,44 @@ implementado tiene comportamiento real y pruebas.
 
 - El progreso es más lento pero verificable.
 - Las limitaciones se documentan en lugar de ocultarse.
+
+---
+
+## ADR-0021 — Backend Cranelift 0.121.2 y ABI nativa de primitivos (Fase 7)
+
+**Estado:** aceptada.
+
+**Contexto:** la Fase 7 requiere traducir `pyzen-ir` a código máquina nativo y
+emitir archivos objeto `.o` comenzando por tipos primitivos (`int`, `float`,
+`bool` y `None`/`unit`), sin introducir `unsafe` en el compilador ni colisionar
+con símbolos de `libc` cuando llegue el enlazado en la Fase 8.
+
+**Decisión:**
+
+1. Utilizar la familia estable `cranelift-* = "0.121.2"` (`cranelift-codegen`,
+   `cranelift-frontend`, `cranelift-module`, `cranelift-object`,
+   `cranelift-native`) y `target-lexicon = "0.13.6"`, compatibles tanto con
+   `rust-version = "1.85"` como con la toolchain fijada `1.99.1`.
+2. Mantener `#![forbid(unsafe_code)]` en `pyzen-codegen`.
+3. Mapear los tipos primitivos de `pyzen-ir` a tipos escalares de Cranelift:
+   - `IrType::Int` -> `I64` (8 bytes, aritmética con desbordamiento comprobado
+     `E6002` y división/módulo con semántica de piso de Python y chequeo de
+     cero `E6001`).
+   - `IrType::Float` -> `F64` (8 bytes IEEE-754, con chequeo explícito de
+     divisor `0.0` `E6001`).
+   - `IrType::Bool` -> `I8` (1 byte, `0` o `1`).
+   - `IrType::Unit` -> `I8` (1 byte constante `0` en expresiones/variables;
+     `void` en el punto de entrada exportado `pyzen_module_init`).
+4. Prefijar las funciones de usuario con `pyzen_fn_<nombre>` y las globales con
+   `pyzen_global_<id>_<nombre>` para impedir colisiones con `main` o `libc`, e
+   importar símbolos estables del futuro runtime (`pyzen_rt_print_*`,
+   `pyzen_rt_trap_*`).
+5. Rechazar limpiamente con `E5001` los tipos de arena (`str`, `list[T]`,
+   `tuple[...]`, `range`) hasta implementar `pyzen-runtime` en la Fase 8.
+
+**Consecuencias:**
+
+- Los programas numéricos y booleanos compilan hoy a archivos objeto ELF/nativos
+  reales y verificables sin `unsafe`.
+- La frontera ABI con `pyzen-runtime` (Fase 8) queda definida y probada con
+  anticipación.

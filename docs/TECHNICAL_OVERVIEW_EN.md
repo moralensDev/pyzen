@@ -34,7 +34,7 @@ Pyzen explicitly documents itself as a **statically typed subset of Python synta
 
 Pyzen enforces a strict engineering rule ([GOVERNANCE.md](../GOVERNANCE.md)): **no empty crates, no `todo!()` stubs, and no feature claims without end-to-end automated tests.**
 
-### Implemented and Verified Today (Phases 0 through 6)
+### Implemented and Verified Today (Phases 0 through 7)
 
 | Crate | Phase | Responsibility | External Dependencies |
 | --- | --- | --- | --- |
@@ -45,11 +45,11 @@ Pyzen enforces a strict engineering rule ([GOVERNANCE.md](../GOVERNANCE.md)): **
 | `pyzen-parser` | Phase 4 | Recursive-descent parser, full operator precedence, indexed mutation `xs[i] = v`, dedicated diagnostics for excluded Python constructs (`E1007`), statement/block error recovery | `0` |
 | `pyzen-sema` | Phase 5 | Static type system, forward function references, safe module-global reads with transitive call-graph definite-assignment verification (`E2003`), bidirectional `[]` inference, conservative return-path analysis (`E2007`) | `0` |
 | `pyzen-ir` | Phase 6 | Monomorphic basic-block CFG IR, lowering of short-circuit `and`/`or` and `while`/`for` loops (`range`, `list[T]`, homogeneous `tuple`), deterministic textual printer, and internal IR verifier (`E4001`–`E4003`) | `0` |
+| `pyzen-codegen` | Phase 7 | Cranelift (`0.121.2`) native machine-code backend (`#![forbid(unsafe_code)]`) emitting relocatable `.o` object files for primitive types, globals, functions, checked `i64` arithmetic (`E6002`), Python floor-div/mod, and div-by-zero traps (`E6001`) | `cranelift-*`, `target-lexicon` |
 
 ### Next Phases in Strict Order (Not Yet Implemented)
 
-- **Phase 7 (`pyzen-codegen`):** Cranelift CLIF translation and native object emission.
-- **Phase 8 (`pyzen-runtime`):** Process-arena memory runtime, checked `i64` arithmetic traps (`E6001`–`E6005`), I/O, and native executable linking.
+- **Phase 8 (`pyzen-runtime`):** Process-arena memory runtime for `str`, `list[T]`, `tuple[...]`, and `range`, full runtime diagnostics (`E6001`–`E6005`), I/O, and standalone native executable linking.
 - **Phase 9:** Conservative IR optimizations (constant folding, algebraic simplification, dead-block elimination).
 - **Phase 10 (`pyzen-cli`):** `pyzen check`, `pyzen build`, `pyzen run`, `pyzen doctor`.
 - **Phases 11–18:** Standard library, multi-file modules, classes, VS Code / LSP & PyCharm integrations, cross-platform distribution.
