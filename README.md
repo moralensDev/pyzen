@@ -6,14 +6,14 @@ Pyzen es un lenguaje de programación con sintaxis de Python, tipado estático
 obligatorio y compilación a ejecutables nativos. El compilador se implementa en
 Rust y el backend previsto utiliza Cranelift.
 
-> **Estado actual: Fases 0 a 8 completadas (Compilación nativa AOT completa a ejecutables autónomos).**
+> **Estado actual: Fases 0 a 9 completadas (Compilación nativa AOT completa y optimizador conservador `O0`/`O1`).**
 > El compilador traduce todo el lenguaje Pyzen 0.1 especificado (primitivos,
 > cadenas UTF-8, listas mutables por índice, tuplas, `range`, funciones,
-> recursión y `print`/`input`) a **ejecutables nativos autónomos** mediante
-> Cranelift (`pyzen-codegen`) y el runtime estático con arena (`pyzen-runtime`),
-> ejecutándose fuera del directorio del compilador y sin requerir Python.
-> Siguientes fases en orden estricto: optimizaciones conservadoras sobre la IR
-> (Fase 9) y la interfaz de línea de comandos `pyzen` (Fase 10).
+> recursión y `print`/`input`) a **ejecutables nativos autónomos** con niveles
+> de optimización configurables (`OptLevel::None` / `OptLevel::Speed`),
+> verificados mediante pruebas diferenciales `O0` frente a `O1` sin requerir
+> Python. Siguiente fase en orden estricto: interfaz de línea de comandos
+> `pyzen` (Fase 10).
 
 ## Qué contiene el repositorio
 
@@ -34,8 +34,8 @@ Rust y el backend previsto utiliza Cranelift.
   - `pyzen-ast`: nodos sintácticos con `Span`.
   - `pyzen-parser`: parser por descenso recursivo, precedencia y recuperación de errores.
   - `pyzen-sema`: tipos estáticos, ámbitos, lectura verificada de globales, mutación de listas por índice, asignación definida y análisis de retornos.
-  - `pyzen-ir`: representación intermedia CFG monomórfica, traducción desde el AST tipado, impresor textual y verificador interno (`E4001`–`E4003`).
-  - `pyzen-codegen`: backend Cranelift (`0.121.2`) completo y enlazador de ejecutables nativos autónomos (`E5001`–`E5003`).
+  - `pyzen-ir`: representación intermedia CFG monomórfica, traducción desde el AST tipado, optimizador conservador (`OptLevel::None` / `OptLevel::Speed`: propagación/plegado de constantes consciente de trampas, simplificación algebraica, CSE local, simplificación de CFG y DCE pura), impresor textual y verificador interno (`E4001`–`E4003`).
+  - `pyzen-codegen`: backend Cranelift (`0.121.2`) completo con soporte `O0`/`O1` y enlazador de ejecutables nativos autónomos (`E5001`–`E5003`).
   - `pyzen-runtime`: biblioteca estática (`libpyzen_runtime.a`) con arena segura de handles de 64 bits (`E6004`), cadenas, listas (`E6003`), tuplas, `range`, E/S (`E6005`) y diagnósticos de ejecución `E6001`–`E6005`.
 - Sistema de pruebas unitarias y de conformidad, scripts reproducibles e integración continua.
 
@@ -112,6 +112,7 @@ scripts/                   Build y comprobaciones reproducibles
 - [Revisión de la Fase 6 e integración JSON/Open Source](docs/phase-6-review.md)
 - [Revisión de la Fase 7 (Backend Cranelift)](docs/phase-7-review.md)
 - [Revisión de la Fase 8 (Runtime y ejecutables nativos)](docs/phase-8-review.md)
+- [Revisión de la Fase 9 (Optimizaciones conservadoras O0/O1)](docs/phase-9-review.md)
 - [Technical Overview (English)](docs/TECHNICAL_OVERVIEW_EN.md)
 - [Estrategia Open Source y difusión técnica](docs/OPEN_SOURCE_STRATEGY_AND_OUTREACH.md)
 

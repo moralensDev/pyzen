@@ -1,9 +1,9 @@
 # Arquitectura del compilador Pyzen
 
-**Estado:** pipeline completo de compilación nativa implementado de extremo a
-extremo (`pyzen-source`, `pyzen-diagnostics`, `pyzen-lexer`, `pyzen-ast`,
-`pyzen-parser`, `pyzen-sema`, `pyzen-ir`, `pyzen-codegen`, `pyzen-runtime`);
-optimizaciones conservadoras (Fase 9) y CLI `pyzen` (Fase 10) planificadas.
+**Estado:** pipeline completo de compilación nativa y optimización conservadora
+(`O0`/`O1`) implementado de extremo a extremo (`pyzen-source`,
+`pyzen-diagnostics`, `pyzen-lexer`, `pyzen-ast`, `pyzen-parser`, `pyzen-sema`,
+`pyzen-ir`, `pyzen-codegen`, `pyzen-runtime`); CLI `pyzen` (Fase 10) planificada.
 
 ## 1. Visión general
 
@@ -122,8 +122,9 @@ Responsabilidad:
 - Representación intermedia independiente del AST con bloques básicos (`bb0`,
   `bb1`, ...), instrucciones monomórficas y terminadores explícitos.
 - Traducción completa de Pyzen 0.1 desde el AST y el `SemanticModel`.
-- Formato textual determinista (`format_module`) y verificador interno
-  (`verify_module`: `E4001`, `E4002`, `E4003`).
+- Formato textual determinista (`format_module`), optimizador conservador
+  (`optimize_module` con `OptLevel::None` / `OptLevel::Speed`) y verificador
+  interno (`verify_module`: `E4001`, `E4002`, `E4003`).
 
 #### `pyzen-codegen`
 

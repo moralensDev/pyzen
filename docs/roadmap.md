@@ -1,6 +1,6 @@
 # Roadmap de Pyzen
 
-**Última actualización:** quinta entrega — Fases 0 a 8 completadas (Hito C superado: compilación nativa completa de Pyzen 0.1).
+**Última actualización:** sexta entrega — Fases 0 a 9 completadas (compilación nativa AOT completa con optimizador conservador `O0`/`O1` verificado diferencialmente).
 
 ## 1. Estado de las fases
 
@@ -15,7 +15,7 @@
 | 6 | IR propia | Completada (`pyzen-ir`: CFG, impresor y verificador) | 5 |
 | 7 | Backend Cranelift | Completada (`pyzen-codegen`: CLIF y emisión `.o`) | 6 |
 | 8 | Runtime y ejecutables | Completada (`pyzen-runtime` + enlazador autónomo) | 7 |
-| 9 | Optimizaciones | Pendiente | 8 |
+| 9 | Optimizaciones | Completada (`pyzen-ir::opt` + niveles `O0`/`O1` en Cranelift) | 8 |
 | 10 | CLI y experiencia de desarrollo | Pendiente | 5-8 |
 | 11 | Biblioteca estándar | Pendiente | 8, 10 |
 | 12 | Módulos y proyectos | Pendiente | 10, 11 |
@@ -98,13 +98,11 @@ Entregado:
 
 ## 5. Próximos pasos (en orden estricto, sin saltar fases)
 
-1. Implementar optimizaciones conservadoras sobre `pyzen-ir` (plegado y
-   propagación de constantes, simplificación algebraica y eliminación de código
-   inalcanzable, **Fase 9**).
-2. Exponer la CLI `pyzen` (`--version`, `check`, `build`, `run`, `new`, `clean`,
+1. Exponer la CLI `pyzen` (`--version`, `check`, `build`, `run`, `new`, `clean`,
    `doctor`, **Fase 10**).
-3. Ampliar la biblioteca estándar (**Fase 11**) y el sistema de módulos/proyectos
+2. Ampliar la biblioteca estándar (**Fase 11**) y el sistema de módulos/proyectos
    (**Fase 12**).
+3. Implementar clases y programación orientada a objetos (**Fase 13**).
 
 No se debe empezar el backend antes de que la verificación de tipos y la IR sean
 válidas.

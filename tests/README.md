@@ -10,8 +10,8 @@ Las pruebas implementadas viven en cada crate:
 - `crates/pyzen-ast/src/` (nodos sintácticos y operadores).
 - `crates/pyzen-parser/src/` y `tests/` (precedencia, bloques, asignación indexada y recuperación).
 - `crates/pyzen-sema/src/` y `tests/examples_harness.rs` (tipos, ámbitos, globales, flujo y validación completa de `examples/`).
-- `crates/pyzen-ir/src/` y `tests/ir_examples.rs` (bajada a IR, formato textual, verificador interno de IR y validación de todos los ejemplos válidos y de runtime).
-- `crates/pyzen-codegen/src/` y `tests/native_execution.rs` (emisión ELF `.o` con Cranelift, enlazado estático con `libpyzen_runtime.a` y ejecución autónoma en `/tmp` sin Python de los 28 ejemplos válidos y 7 ejemplos de runtime).
+- `crates/pyzen-ir/src/` y `tests/ir_examples.rs` (bajada a IR, optimizador conservador `OptLevel::None`/`OptLevel::Speed`, formato textual, verificador interno de IR y validación de todos los ejemplos válidos y de runtime).
+- `crates/pyzen-codegen/src/`, `tests/native_execution.rs` y `tests/differential_opt.rs` (emisión ELF `.o` con Cranelift en `O0` y `O1`, enlazado estático con `libpyzen_runtime.a`, ejecución autónoma en `/tmp` sin Python y equivalencia diferencial `O0` frente a `O1` en los 28 ejemplos válidos, 7 de runtime y 64 errores estáticos).
 - `crates/pyzen-runtime/src/` (pruebas unitarias de la arena de handles de 64 bits y formateo canónico de valores).
 
 Este directorio `tests/` de la raíz se reserva para:

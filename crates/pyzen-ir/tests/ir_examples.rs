@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use pyzen_diagnostics::render;
-use pyzen_ir::{format_module, lower_source};
+use pyzen_ir::{OptLevel, format_module, lower_source, optimize_module};
 use pyzen_source::SourceFile;
 
 fn repo_root() -> PathBuf {
@@ -34,7 +34,7 @@ fn lowers_and_verifies_all_valid_and_runtime_examples() {
             let text = fs::read_to_string(&path).expect("read example");
             let source = SourceFile::new(name, text);
 
-            let module = lower_source(&source).unwrap_or_else(|diags| {
+            let mut module = lower_source(&source).unwrap_or_else(|diags| {
                 let rendered = diags
                     .iter()
                     .map(|d| render(d, &source))
@@ -47,6 +47,27 @@ fn lowers_and_verifies_all_valid_and_runtime_examples() {
             assert!(
                 textual.contains("func fn0 @$module_init() -> unit"),
                 "missing entry function in textual IR for `{subdir}/{name}`"
+            );
+
+            // Phase 9: Verify both `OptLevel::None` and `OptLevel::Speed` preserve IR invariants.
+            let mut unopt = module.clone();
+            optimize_module(&mut unopt, OptLevel::None).expect("OptLevel::None verifies cleanly");
+            assert_eq!(format_module(&unopt), textual);
+
+            optimize_module(&mut module, OptLevel::Speed).unwrap_or_else(|diags| {
+                let rendered = diags
+                    .iter()
+                    .map(|d| render(d, &source))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                panic!(
+                    "failed to optimize/verify `{subdir}/{name}` under OptLevel::Speed:\n{rendered}"
+                );
+            });
+            let opt_textual = format_module(&module);
+            assert!(
+                opt_textual.contains("func fn0 @$module_init() -> unit"),
+                "missing entry function in optimized IR for `{subdir}/{name}`"
             );
             count += 1;
         }

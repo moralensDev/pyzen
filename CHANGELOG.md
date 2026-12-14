@@ -9,6 +9,19 @@ y el proyecto utiliza versionado semántico.
 
 ### Añadido
 
+- Optimizador conservador de IR y niveles `O0`/`O1` configurables (Fase 9):
+  - `pyzen_ir::optimize_module`, `OptLevel` (`None`, `Speed`) y `OptStats`:
+    propagación de constantes, reenvío local *store-to-load*, evaluación de
+    constantes consciente de trampas (`E6001`/`E6002`), simplificación
+    algebraica exacta respetando IEEE-754 (`NaN`), CSE local conmutativa,
+    plegado de ramas, fusión de bloques lineales, eliminación de bloques
+    inalcanzables y DCE estrictamente pura con reverificación completa de IR.
+  - Integración de `OptLevel` en `pyzen-codegen` (`*_with_opt`) sincronizada con
+    el nivel de optimización del backend Cranelift (`none` frente a `speed`).
+  - Suite diferencial `crates/pyzen-codegen/tests/differential_opt.rs`
+    comparando `O0` frente a `O1` sobre los 28 ejemplos válidos, los 7 errores
+    de ejecución, los 64 errores estáticos de `examples/invalid/cases.toml` y
+    casos límite de efectos secundarios, trampas muertas y `NaN`.
 - `pyzen-runtime` y enlazador autónomo en `pyzen-codegen` (Fase 8):
   - Biblioteca estática nativa (`libpyzen_runtime.a`) sin dependencias externas,
     con arena de proceso basada en handles seguros de 64 bits y detección de OOM
@@ -75,5 +88,5 @@ y el proyecto utiliza versionado semántico.
 
 ### Limitaciones conocidas
 
-- Todavía no existen el optimizador de IR (Fase 9) ni el binario CLI `pyzen`
-  para usuarios finales en terminal (Fase 10).
+- Todavía no existe el binario CLI `pyzen` para usuarios finales en terminal
+  (Fase 10).

@@ -125,7 +125,7 @@ impl ConstValue {
 }
 
 /// Monomorphic unary opcodes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IrUnaryOp {
     /// Checked `i64` negation (`-x`, traps with `E6002` on `i64::MIN`).
     NegInt,
@@ -136,7 +136,7 @@ pub enum IrUnaryOp {
 }
 
 /// Monomorphic binary opcodes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IrBinOp {
     /// Checked `i64` addition (`E6002` on overflow).
     AddInt,
@@ -167,7 +167,7 @@ pub enum IrBinOp {
 }
 
 /// Comparison relation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IrCmpOp {
     /// `==`
     Eq,
@@ -184,7 +184,7 @@ pub enum IrCmpOp {
 }
 
 /// Monomorphic domain of a comparison instruction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IrCmpDomain {
     /// Signed 64-bit integer comparison.
     Int,
@@ -199,7 +199,7 @@ pub enum IrCmpDomain {
 }
 
 /// Monomorphized builtin runtime operations.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IrBuiltin {
     /// `print(x: int) -> unit`
     PrintInt,

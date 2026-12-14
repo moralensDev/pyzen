@@ -487,17 +487,16 @@ impl<'a> FunctionBuilder<'a> {
                 branches,
                 else_body,
             } => {
-                let merge_bb = self.new_block();
-                let mut any_reaches_merge = false;
+                let mut merge_bb: Option<BlockId> = None;
 
                 for (idx, branch) in branches.iter().enumerate() {
                     let (cond_tmp, _) = self.lower_expr(&branch.condition, Some(&IrType::Bool));
                     let then_bb = self.new_block();
-                    let next_bb = if idx + 1 < branches.len() || else_body.is_some() {
+                    let has_more = idx + 1 < branches.len() || else_body.is_some();
+                    let next_bb = if has_more {
                         self.new_block()
                     } else {
-                        any_reaches_merge = true;
-                        merge_bb
+                        *merge_bb.get_or_insert_with(|| self.new_block())
                     };
 
                     self.terminate(
@@ -512,11 +511,11 @@ impl<'a> FunctionBuilder<'a> {
                     self.switch_to(then_bb);
                     self.lower_block(&branch.body);
                     if !self.is_terminated() {
-                        any_reaches_merge = true;
-                        self.terminate(Terminator::Jump(merge_bb), branch.body.span);
+                        let m_bb = *merge_bb.get_or_insert_with(|| self.new_block());
+                        self.terminate(Terminator::Jump(m_bb), branch.body.span);
                     }
 
-                    if next_bb != merge_bb {
+                    if has_more {
                         self.switch_to(next_bb);
                     }
                 }
@@ -524,26 +523,13 @@ impl<'a> FunctionBuilder<'a> {
                 if let Some(else_block) = else_body {
                     self.lower_block(else_block);
                     if !self.is_terminated() {
-                        any_reaches_merge = true;
-                        self.terminate(Terminator::Jump(merge_bb), else_block.span);
+                        let m_bb = *merge_bb.get_or_insert_with(|| self.new_block());
+                        self.terminate(Terminator::Jump(m_bb), else_block.span);
                     }
                 }
 
-                if any_reaches_merge {
-                    self.switch_to(merge_bb);
-                } else {
-                    // All branches returned/broke; remove unused `merge_bb` so no unreachable
-                    // unterminated block remains in the CFG.
-                    if self.blocks.last().map(|b| b.id) == Some(merge_bb)
-                        && self
-                            .blocks
-                            .last()
-                            .is_some_and(|b| b.instructions.is_empty() && b.terminator.is_none())
-                    {
-                        self.blocks.pop();
-                    } else {
-                        self.switch_to(merge_bb);
-                    }
+                if let Some(m_bb) = merge_bb {
+                    self.switch_to(m_bb);
                 }
             }
 

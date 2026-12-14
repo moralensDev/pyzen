@@ -1,4 +1,4 @@
-//! Cranelift native machine-code backend and executable linker for Pyzen (Phases 7–8).
+//! Cranelift native machine-code backend and executable linker for Pyzen (Phases 7–9).
 //!
 //! Translates verified [`pyzen_ir::IrModule`]s into native relocatable object
 //! files (`.o` — ELF on Linux `x86-64`, COFF on Windows, Mach-O on macOS) and
@@ -26,7 +26,7 @@ use std::fs;
 use std::path::Path;
 
 use pyzen_diagnostics::{Diagnostic, codes};
-use pyzen_ir::{IrModule, lower_source, verify_module};
+use pyzen_ir::{IrModule, lower_and_optimize_source, verify_module};
 use pyzen_source::SourceFile;
 use target_lexicon::Triple;
 
@@ -35,19 +35,34 @@ pub use abi::{
     mangle_user_function,
 };
 pub use linker::{LinkOptions, link_executable, resolve_runtime_archive};
+pub use pyzen_ir::{OptLevel, OptStats};
 
-/// Compiles `source` through the entire frontend, IR verifier, and Cranelift
-/// backend into relocatable native object file bytes (without C `main`).
+/// Compiles `source` through the entire frontend, conservative IR optimizer
+/// ([`OptLevel::Speed`]), IR verifier, and Cranelift backend into relocatable
+/// native object file bytes (without C `main`).
 ///
 /// # Errors
 ///
 /// Returns structured diagnostics if any compilation or verification phase fails.
 pub fn compile_source_to_object(source: &SourceFile) -> Result<Vec<u8>, Vec<Diagnostic>> {
-    let ir_module = lower_source(source)?;
-    compile_ir_to_object(&ir_module, Some(source), source.name())
+    compile_source_to_object_with_opt(source, OptLevel::Speed)
 }
 
-/// Compiles `source` and writes the resulting relocatable `.o` object file to `output_path`.
+/// Compiles `source` at an explicit [`OptLevel`] (`OptLevel::None` for debug `-O0`,
+/// `OptLevel::Speed` for optimized `-O1`) into relocatable native object bytes.
+///
+/// # Errors
+///
+/// Returns structured diagnostics if any compilation, optimization, or verification phase fails.
+pub fn compile_source_to_object_with_opt(
+    source: &SourceFile,
+    opt_level: OptLevel,
+) -> Result<Vec<u8>, Vec<Diagnostic>> {
+    let ir_module = lower_and_optimize_source(source, opt_level)?;
+    compile_ir_to_object_with_opt(&ir_module, Some(source), source.name(), opt_level)
+}
+
+/// Compiles `source` (`OptLevel::Speed`) and writes the resulting relocatable `.o` object file to `output_path`.
 ///
 /// # Errors
 ///
@@ -56,7 +71,20 @@ pub fn write_source_object_file(
     source: &SourceFile,
     output_path: &Path,
 ) -> Result<(), Vec<Diagnostic>> {
-    let bytes = compile_source_to_object(source)?;
+    write_source_object_file_with_opt(source, output_path, OptLevel::Speed)
+}
+
+/// Compiles `source` at `opt_level` and writes the resulting relocatable `.o` object file to `output_path`.
+///
+/// # Errors
+///
+/// Returns diagnostics on compilation failure or `E7003` on file I/O failure.
+pub fn write_source_object_file_with_opt(
+    source: &SourceFile,
+    output_path: &Path,
+    opt_level: OptLevel,
+) -> Result<(), Vec<Diagnostic>> {
+    let bytes = compile_source_to_object_with_opt(source, opt_level)?;
     fs::write(output_path, bytes).map_err(|err| {
         vec![Diagnostic::error(
             codes::E7003_FILE_IO_ERROR,
@@ -68,8 +96,8 @@ pub fn write_source_object_file(
     })
 }
 
-/// Compiles `source` end-to-end and links it with `pyzen-runtime` into a
-/// standalone native executable at `output_executable`.
+/// Compiles `source` end-to-end (`OptLevel::Speed`) and links it with
+/// `pyzen-runtime` into a standalone native executable at `output_executable`.
 ///
 /// # Errors
 ///
@@ -79,14 +107,29 @@ pub fn compile_source_to_executable(
     output_executable: &Path,
     link_options: &LinkOptions,
 ) -> Result<(), Vec<Diagnostic>> {
-    let ir_module = lower_source(source)?;
+    compile_source_to_executable_with_opt(source, output_executable, OptLevel::Speed, link_options)
+}
+
+/// Compiles `source` end-to-end at an explicit [`OptLevel`] (`None` / `Speed`)
+/// and links it with `pyzen-runtime` into a standalone native executable.
+///
+/// # Errors
+///
+/// Returns structured diagnostics on frontend, IR, optimization, codegen, or linking (`E5003`) errors.
+pub fn compile_source_to_executable_with_opt(
+    source: &SourceFile,
+    output_executable: &Path,
+    opt_level: OptLevel,
+    link_options: &LinkOptions,
+) -> Result<(), Vec<Diagnostic>> {
+    let ir_module = lower_and_optimize_source(source, opt_level)?;
     verify_module(&ir_module)?;
-    let isa = translate::build_host_isa().map_err(|d| vec![d])?;
+    let isa = translate::build_host_isa(opt_level).map_err(|d| vec![d])?;
     let obj_bytes = translate::emit_object(&ir_module, Some(source), source.name(), isa, true)?;
     link_executable(&obj_bytes, output_executable, link_options)
 }
 
-/// Compiles an [`IrModule`] into relocatable native object file bytes for the host architecture.
+/// Compiles an [`IrModule`] into relocatable native object file bytes for the host architecture (`OptLevel::Speed`).
 ///
 /// Always runs [`pyzen_ir::verify_module`] before invoking Cranelift so invalid
 /// IR is never accepted by the backend.
@@ -100,12 +143,27 @@ pub fn compile_ir_to_object(
     source: Option<&SourceFile>,
     module_name: &str,
 ) -> Result<Vec<u8>, Vec<Diagnostic>> {
+    compile_ir_to_object_with_opt(ir_module, source, module_name, OptLevel::Speed)
+}
+
+/// Compiles an [`IrModule`] into relocatable native object file bytes at `opt_level` for Cranelift ISA codegen.
+///
+/// # Errors
+///
+/// Returns diagnostics on IR verification (`E4001`–`E4003`), target checks (`E5001`),
+/// or Cranelift compilation failure (`E5002`).
+pub fn compile_ir_to_object_with_opt(
+    ir_module: &IrModule,
+    source: Option<&SourceFile>,
+    module_name: &str,
+    opt_level: OptLevel,
+) -> Result<Vec<u8>, Vec<Diagnostic>> {
     verify_module(ir_module)?;
-    let isa = translate::build_host_isa().map_err(|d| vec![d])?;
+    let isa = translate::build_host_isa(opt_level).map_err(|d| vec![d])?;
     translate::emit_object(ir_module, source, module_name, isa, false)
 }
 
-/// Compiles an [`IrModule`] into relocatable object bytes for an explicit target [`Triple`].
+/// Compiles an [`IrModule`] into relocatable object bytes for an explicit target [`Triple`] (`OptLevel::Speed`).
 ///
 /// # Errors
 ///
@@ -116,8 +174,23 @@ pub fn compile_ir_for_target(
     module_name: &str,
     target: Triple,
 ) -> Result<Vec<u8>, Vec<Diagnostic>> {
+    compile_ir_for_target_with_opt(ir_module, source, module_name, target, OptLevel::Speed)
+}
+
+/// Compiles an [`IrModule`] into relocatable object bytes for an explicit target [`Triple`] and [`OptLevel`].
+///
+/// # Errors
+///
+/// Returns diagnostics on IR verification, 32-bit target restriction (`E5001`), or codegen errors.
+pub fn compile_ir_for_target_with_opt(
+    ir_module: &IrModule,
+    source: Option<&SourceFile>,
+    module_name: &str,
+    target: Triple,
+    opt_level: OptLevel,
+) -> Result<Vec<u8>, Vec<Diagnostic>> {
     verify_module(ir_module)?;
-    let isa = translate::build_target_isa(target).map_err(|d| vec![d])?;
+    let isa = translate::build_target_isa(target, opt_level).map_err(|d| vec![d])?;
     translate::emit_object(ir_module, source, module_name, isa, false)
 }
 

@@ -474,3 +474,44 @@ ejecutables autónomos sin Python.
   de *use-after-free* o *null dereference*.
 - Los ejecutables generados son binarios nativos autónomos que funcionan en
   cualquier directorio (`/tmp`, otro equipo Linux `x86-64`) sin Python ni Rust.
+
+---
+
+## ADR-0023 — Optimizaciones conservadoras sobre `pyzen-ir` y niveles `O0`/`O1` (Fase 9)
+
+**Estado:** aceptada.
+
+**Contexto:** la Fase 9 exige optimizar la IR y la generación de código máquina
+sin alterar jamás la semántica observable del lenguaje (efectos secundarios de
+E/S o mutación, semántica IEEE-754 de `float` como `NaN != NaN`, ni trampas de
+ejecución `E6001`–`E6005` con su `Span` original) y manteniendo un modo de
+depuración sin optimizar.
+
+**Decisión:**
+
+1. Introducir `OptLevel` (`OptLevel::None` para depuración `-O0` y
+   `OptLevel::Speed` por defecto `-O1`) en `pyzen-ir` y reexportarlo en
+   `pyzen-codegen`, sincronizando tanto los pases sobre `IrModule` como el flag
+   `opt_level` (`"none"` vs `"speed"`) del `TargetIsa` de Cranelift.
+2. Ejecutar en `OptLevel::Speed` un pipeline iterativo de punto fijo acotado
+   sobre cada función de `pyzen-ir`:
+   - Propagación de constantes (temporales, locales y globales de entrada) y
+     reenvío *store-to-load* / cargas redundantes dentro del bloque básico.
+   - Plegado de constantes consciente de trampas (`checked_*` en `i64`,
+     semántica de piso de Python en `//` y `%`, exclusión de divisores cero y
+     conversiones `int(float)` fuera de rango).
+   - Simplificación algebraica exacta en `int`, `bool` y `str` (respetando
+     `NaN` y `-0.0` en `float`) y CSE local con normalización conmutativa.
+   - Plegado de ramas constantes, salto de trampolines vacíos, eliminación de
+     bloques inalcanzables y fusión de bloques lineales con único predecesor.
+   - Eliminación de instrucciones muertas (DCE) restringida exclusivamente a
+     operaciones puras garantizadas libres de trampa.
+3. Ejecutar siempre `verify_module` antes y después de `optimize_module` para
+   garantizar por construcción que ningún pase rompa los invariantes de la IR.
+
+**Consecuencias:**
+
+- El código generado en `-O1` elimina cálculos redundantes, constantes y ramas
+  muertas manteniendo intactos todos los diagnósticos estáticos y de ejecución.
+- El modo `-O0` (`OptLevel::None`) ofrece traducción directa para depuración y
+  comparación diferencial automatizada contra `-O1`.

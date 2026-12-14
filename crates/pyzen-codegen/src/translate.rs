@@ -15,7 +15,7 @@ use cranelift_object::{ObjectBuilder, ObjectModule};
 use pyzen_diagnostics::{Diagnostic, codes};
 use pyzen_ir::{
     BasicBlock, BlockId, ConstValue, FuncId, GlobalId, InstKind, IrBinOp, IrBuiltin, IrCmpDomain,
-    IrCmpOp, IrFunction, IrModule, IrType, IrUnaryOp, LocalId, TempId, Terminator,
+    IrCmpOp, IrFunction, IrModule, IrType, IrUnaryOp, LocalId, OptLevel, TempId, Terminator,
 };
 use pyzen_source::{SourceFile, Span};
 use target_lexicon::Triple;
@@ -25,9 +25,16 @@ use crate::abi::{
     mangle_user_function, storage_size_bytes,
 };
 
-pub(crate) fn build_host_isa() -> Result<OwnedTargetIsa, Diagnostic> {
+const fn clif_opt_level_str(opt_level: OptLevel) -> &'static str {
+    match opt_level {
+        OptLevel::None => "none",
+        OptLevel::Speed => "speed",
+    }
+}
+
+pub(crate) fn build_host_isa(opt_level: OptLevel) -> Result<OwnedTargetIsa, Diagnostic> {
     let mut flag_builder = settings::builder();
-    let _ = flag_builder.set("opt_level", "speed");
+    let _ = flag_builder.set("opt_level", clif_opt_level_str(opt_level));
     let _ = flag_builder.set("is_pic", "true");
     let flags = settings::Flags::new(flag_builder);
 
@@ -46,9 +53,12 @@ pub(crate) fn build_host_isa() -> Result<OwnedTargetIsa, Diagnostic> {
     })
 }
 
-pub(crate) fn build_target_isa(triple: Triple) -> Result<OwnedTargetIsa, Diagnostic> {
+pub(crate) fn build_target_isa(
+    triple: Triple,
+    opt_level: OptLevel,
+) -> Result<OwnedTargetIsa, Diagnostic> {
     let mut flag_builder = settings::builder();
-    let _ = flag_builder.set("opt_level", "speed");
+    let _ = flag_builder.set("opt_level", clif_opt_level_str(opt_level));
     let _ = flag_builder.set("is_pic", "true");
     let flags = settings::Flags::new(flag_builder);
 
