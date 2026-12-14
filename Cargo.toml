@@ -10,6 +10,7 @@ members = [
     "crates/pyzen-ir",
     "crates/pyzen-runtime",
     "crates/pyzen-codegen",
+    "crates/pyzen-cli",
 ]
 
 [workspace.package]
@@ -30,6 +31,7 @@ pyzen-sema = { path = "crates/pyzen-sema" }
 pyzen-ir = { path = "crates/pyzen-ir" }
 pyzen-runtime = { path = "crates/pyzen-runtime" }
 pyzen-codegen = { path = "crates/pyzen-codegen" }
+pyzen-cli = { path = "crates/pyzen-cli" }
 cranelift-codegen = "0.121.2"
 cranelift-frontend = "0.121.2"
 cranelift-module = "0.121.2"

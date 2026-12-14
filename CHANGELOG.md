@@ -9,6 +9,17 @@ y el proyecto utiliza versionado semántico.
 
 ### Añadido
 
+- CLI `pyzen` y experiencia de desarrollo en `crates/pyzen-cli` (Fase 10 — **Hito D completado**):
+  - Binario `pyzen` sin dependencias externas (`#![forbid(unsafe_code)]`) con
+    los comandos `--version`, `--help`/`help`, `check`, `build`, `run`, `new`,
+    `test`, `clean` y `doctor`.
+  - Soporte de proyectos iniciales con `pyzen.toml`, archivos sueltos con rutas
+    relativas o absolutas, selección `-O0`/`-O1`, inspección `--emit-ir`,
+    emisión `--emit-obj`, salida de diagnósticos `--format text|json` y
+    `--color auto|always|never`, borrado seguro con marcador `.pyzen-artifacts`
+    y códigos de salida estables `0`/`1`/`2`.
+  - Guía completa de usuario en `docs/cli.md` y pruebas de integración de caja
+    negra en `crates/pyzen-cli/tests/cli_end_to_end.rs`.
 - Optimizador conservador de IR y niveles `O0`/`O1` configurables (Fase 9):
   - `pyzen_ir::optimize_module`, `OptLevel` (`None`, `Speed`) y `OptStats`:
     propagación de constantes, reenvío local *store-to-load*, evaluación de
@@ -88,5 +99,7 @@ y el proyecto utiliza versionado semántico.
 
 ### Limitaciones conocidas
 
-- Todavía no existe el binario CLI `pyzen` para usuarios finales en terminal
-  (Fase 10).
+- Los proyectos de la versión `0.1` compilan un único módulo de entrada
+  (`src/main.pyzen`); la biblioteca estándar ampliada (Fase 11), las
+  importaciones multimódulo (Fase 12) y las clases (Fase 13) corresponden al
+  Hito E.

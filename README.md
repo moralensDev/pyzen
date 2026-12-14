@@ -6,14 +6,13 @@ Pyzen es un lenguaje de programación con sintaxis de Python, tipado estático
 obligatorio y compilación a ejecutables nativos. El compilador se implementa en
 Rust y el backend previsto utiliza Cranelift.
 
-> **Estado actual: Fases 0 a 9 completadas (Compilación nativa AOT completa y optimizador conservador `O0`/`O1`).**
-> El compilador traduce todo el lenguaje Pyzen 0.1 especificado (primitivos,
-> cadenas UTF-8, listas mutables por índice, tuplas, `range`, funciones,
-> recursión y `print`/`input`) a **ejecutables nativos autónomos** con niveles
-> de optimización configurables (`OptLevel::None` / `OptLevel::Speed`),
-> verificados mediante pruebas diferenciales `O0` frente a `O1` sin requerir
-> Python. Siguiente fase en orden estricto: interfaz de línea de comandos
-> `pyzen` (Fase 10).
+> **Estado actual: Fases 0 a 10 completadas — Hito D («Lenguaje utilizable») alcanzado.**
+> Ya puedes crear proyectos, verificar tipos, ejecutar pruebas, compilar y
+> correr ejecutables nativos autónomos directamente desde la terminal con el
+> comando `pyzen` (`new`, `check`, `build`, `run`, `test`, `clean`, `doctor`),
+> sin depender de Python. Siguientes fases del roadmap (Hito E — Producto):
+> biblioteca estándar (Fase 11), módulos múltiples (Fase 12), clases (Fase 13)
+> e integración con editores y distribución (Fases 14–18).
 
 ## Qué contiene el repositorio
 
@@ -25,8 +24,8 @@ Rust y el backend previsto utiliza Cranelift.
   [SECURITY.md](SECURITY.md) y plantillas obligatorias de PR/Issues).
 - Suite de conformidad en `examples/` (28 programas válidos, 64 inválidos con
   código esperado en `cases.toml` y 7 casos de error en tiempo de ejecución).
-- Workspace de Cargo con nueve crates reales (las ocho crates del compilador con
-  `#![forbid(unsafe_code)]`, y `pyzen-runtime` aislando únicamente la frontera
+- Workspace de Cargo con diez crates reales (las nueve crates del compilador y CLI
+  con `#![forbid(unsafe_code)]`, y `pyzen-runtime` aislando únicamente la frontera
   FFI `extern "C"`):
   - `pyzen-source`: archivos fuente, spans y conversión de offsets a línea/columna.
   - `pyzen-diagnostics`: modelo estructurado, renderizado en terminal (plano/ANSI) y serialización JSON RFC 8259.
@@ -37,6 +36,7 @@ Rust y el backend previsto utiliza Cranelift.
   - `pyzen-ir`: representación intermedia CFG monomórfica, traducción desde el AST tipado, optimizador conservador (`OptLevel::None` / `OptLevel::Speed`: propagación/plegado de constantes consciente de trampas, simplificación algebraica, CSE local, simplificación de CFG y DCE pura), impresor textual y verificador interno (`E4001`–`E4003`).
   - `pyzen-codegen`: backend Cranelift (`0.121.2`) completo con soporte `O0`/`O1` y enlazador de ejecutables nativos autónomos (`E5001`–`E5003`).
   - `pyzen-runtime`: biblioteca estática (`libpyzen_runtime.a`) con arena segura de handles de 64 bits (`E6004`), cadenas, listas (`E6003`), tuplas, `range`, E/S (`E6005`) y diagnósticos de ejecución `E6001`–`E6005`.
+  - `pyzen-cli`: ejecutable de terminal `pyzen` (`--version`, `check`, `build`, `run`, `new`, `test`, `clean`, `doctor`) con soporte `pyzen.toml`, `--emit-ir`, `-O0`/`-O1` y diagnósticos en texto, ANSI o JSON.
 - Sistema de pruebas unitarias y de conformidad, scripts reproducibles e integración continua.
 
 ## Requisitos
@@ -67,6 +67,23 @@ cargo test --workspace
 ./scripts/test.sh
 ```
 
+## Uso rápido de la CLI `pyzen`
+
+```bash
+# Verificar el entorno nativo (runtime + enlazador del sistema)
+./target/debug/pyzen doctor
+
+# Crear, comprobar, probar, compilar y ejecutar un proyecto nuevo
+./target/debug/pyzen new mi_proyecto
+cd mi_proyecto
+../target/debug/pyzen check
+../target/debug/pyzen test
+../target/debug/pyzen build
+./build/mi_proyecto
+```
+
+Consulta la guía completa de comandos y opciones en [docs/cli.md](docs/cli.md).
+
 Si `cargo` no está en `PATH`:
 
 ```bash
@@ -88,6 +105,7 @@ crates/pyzen-sema/         Tipos estáticos, ámbitos y análisis de flujo
 crates/pyzen-ir/           IR propia con bloques básicos y verificador interno
 crates/pyzen-codegen/      Backend Cranelift y enlazador de ejecutables
 crates/pyzen-runtime/      Runtime nativo estático y arena de memoria
+crates/pyzen-cli/          Interfaz de línea de comandos `pyzen` y gestor de proyectos
 examples/                  Suite de conformidad del lenguaje (valid/invalid/runtime)
 tests/                     Estrategia de pruebas y futuros fixtures nativos
 scripts/                   Build y comprobaciones reproducibles
@@ -97,6 +115,7 @@ scripts/                   Build y comprobaciones reproducibles
 ## Documentación
 
 - [Especificación del lenguaje](docs/language-spec.md)
+- [Guía de la CLI `pyzen`](docs/cli.md)
 - [Gramática formal](docs/grammar.md)
 - [Sistema de tipos](docs/type-system.md)
 - [Arquitectura del compilador](docs/compiler-architecture.md)
@@ -113,6 +132,7 @@ scripts/                   Build y comprobaciones reproducibles
 - [Revisión de la Fase 7 (Backend Cranelift)](docs/phase-7-review.md)
 - [Revisión de la Fase 8 (Runtime y ejecutables nativos)](docs/phase-8-review.md)
 - [Revisión de la Fase 9 (Optimizaciones conservadoras O0/O1)](docs/phase-9-review.md)
+- [Revisión de la Fase 10 (CLI `pyzen` — Hito D)](docs/phase-10-review.md)
 - [Technical Overview (English)](docs/TECHNICAL_OVERVIEW_EN.md)
 - [Estrategia Open Source y difusión técnica](docs/OPEN_SOURCE_STRATEGY_AND_OUTREACH.md)
 

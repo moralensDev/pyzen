@@ -515,3 +515,41 @@ depuración sin optimizar.
   muertas manteniendo intactos todos los diagnósticos estáticos y de ejecución.
 - El modo `-O0` (`OptLevel::None`) ofrece traducción directa para depuración y
   comparación diferencial automatizada contra `-O1`.
+
+---
+
+## ADR-0024 — CLI `pyzen` sin dependencias externas, manifiesto `pyzen.toml` inicial y limpieza segura (Fase 10)
+
+**Estado:** aceptada.
+
+**Contexto:** la Fase 10 requiere exponer el compilador mediante el ejecutable
+de terminal `pyzen` con comandos de desarrollo (`--version`, `check`, `build`,
+`run`, `new`, `test`, `clean`, `doctor`), salida clara en español, soporte para
+editores (`--format json`, códigos de salida `0`/`1`/`2`) y protección contra
+borrados accidentales en `pyzen clean`.
+
+**Decisión:**
+
+1. Implementar `crates/pyzen-cli` con `#![forbid(unsafe_code)]` y **cero
+   dependencias externas**, usando un analizador de argumentos propio y
+   `std::io::IsTerminal` para garantizar control exacto sobre los mensajes en
+   español, los diagnósticos `E7001` y el código de salida `2` en errores de
+   uso.
+2. Soportar tanto archivos `.pyzen` individuales (rutas relativas o absolutas)
+   como proyectos con manifiesto `pyzen.toml` (`[project]` `name`, `version`,
+   `entry`; `[build]` `optimization`), alineado desde ya con el esquema de la
+   futura Fase 12.
+3. Escribir siempre los diagnósticos del compilador (`text`, ANSI o `json`) en
+   `stderr` para que `stdout` permanezca reservado a la salida del programa en
+   `pyzen run` o a la inspección de IR en `--emit-ir`.
+4. Marcar todo directorio `build/` creado por Pyzen con un archivo centinela
+   `build/.pyzen-artifacts`, de modo que `pyzen clean` solo elimine directorios
+   `build/` generados por la herramienta o pertenecientes a un proyecto con
+   `pyzen.toml`.
+
+**Consecuencias:**
+
+- Se completa el **Hito D (Lenguaje utilizable)** sin inflar el árbol de
+  dependencias ni el tiempo de compilación.
+- Las futuras extensiones de VS Code y PyCharm (Fases 15–16) disponen desde hoy
+  de una interfaz CLI estable (`pyzen check --format json` y códigos `0`/`1`/`2`).

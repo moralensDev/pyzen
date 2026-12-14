@@ -120,11 +120,23 @@ pub fn resolve_runtime_archive(options: &LinkOptions) -> Result<PathBuf, Diagnos
         ));
     }
 
-    if let Ok(env_path) = env::var("PYZEN_RUNTIME_LIB") {
-        let candidate = PathBuf::from(env_path);
+    if let Ok(env_path) = env::var("PYZEN_RUNTIME_LIB")
+        && !env_path.trim().is_empty()
+    {
+        let candidate = PathBuf::from(&env_path);
         if candidate.is_file() {
             return Ok(candidate);
         }
+        return Err(Diagnostic::error(
+            codes::E5003_LINK_FAILURE,
+            format!(
+                "la variable `PYZEN_RUNTIME_LIB` apunta a un archivo inexistente `{}`",
+                candidate.display()
+            ),
+        )
+        .with_help(
+            "corrige `PYZEN_RUNTIME_LIB` o elimínala para usar la detección automática del runtime",
+        ));
     }
 
     let archive_name = if cfg!(target_env = "msvc") {

@@ -306,6 +306,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pyzen-cli"
+version = "0.1.0"
+dependencies = [
+ "pyzen-codegen",
+ "pyzen-diagnostics",
+ "pyzen-ir",
+ "pyzen-sema",
+ "pyzen-source",
+]
+
+[[package]]
 name = "pyzen-codegen"
 version = "0.1.0"
 dependencies = [

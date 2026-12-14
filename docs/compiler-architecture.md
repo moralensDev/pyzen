@@ -1,9 +1,9 @@
 # Arquitectura del compilador Pyzen
 
-**Estado:** pipeline completo de compilación nativa y optimización conservadora
-(`O0`/`O1`) implementado de extremo a extremo (`pyzen-source`,
+**Estado:** pipeline completo de compilación nativa, optimización conservadora
+(`O0`/`O1`) y CLI `pyzen` implementado de extremo a extremo (`pyzen-source`,
 `pyzen-diagnostics`, `pyzen-lexer`, `pyzen-ast`, `pyzen-parser`, `pyzen-sema`,
-`pyzen-ir`, `pyzen-codegen`, `pyzen-runtime`); CLI `pyzen` (Fase 10) planificada.
+`pyzen-ir`, `pyzen-codegen`, `pyzen-runtime`, `pyzen-cli`).
 
 ## 1. Visión general
 
@@ -147,14 +147,21 @@ Responsabilidad:
 - Renderizado de diagnósticos de ejecución `E6001`–`E6005` mediante
   `pyzen-diagnostics` y salida limpia del proceso.
 
-### 3.2. Planificadas
+#### `pyzen-cli`
 
-| Crate | Responsabilidad | Fase |
-| --- | --- | --- |
-| `pyzen-cli` | Orquestación de usuario, CLI `pyzen` y gestión de proyectos | 10, 12 |
+Responsabilidad:
 
-No se crearán crates vacías. Cada crate se añadirá cuando tenga una
-responsabilidad y pruebas reales.
+- Binario de usuario `pyzen` (`--version`, `check`, `build`, `run`, `new`,
+  `test`, `clean`, `doctor`) sin dependencias externas y con
+  `#![forbid(unsafe_code)]`.
+- Resolución de archivos sueltos y proyectos iniciales `pyzen.toml`, control de
+  niveles `-O0`/`-O1`, inspección de IR (`--emit-ir`) y salida de diagnósticos
+  en texto, ANSI o JSON RFC 8259 (`0` éxito, `1` error, `2` error de uso).
+
+### 3.2. Fases posteriores sobre las crates existentes
+
+Las Fases 11 a 18 ampliarán el compilador con biblioteca estándar, módulos
+múltiples, clases, extensiones de editores (VS Code / PyCharm) e instaladores.
 
 ## 4. Flujo de datos
 

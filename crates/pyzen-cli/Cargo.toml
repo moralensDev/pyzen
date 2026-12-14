@@ -1,0 +1,23 @@
+[package]
+name = "pyzen-cli"
+description = "Command-line interface and project workflow driver for the Pyzen compiler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "pyzen"
+path = "src/main.rs"
+
+[dependencies]
+pyzen-source.workspace = true
+pyzen-diagnostics.workspace = true
+pyzen-sema.workspace = true
+pyzen-ir.workspace = true
+pyzen-codegen.workspace = true
+
+[lints]
+workspace = true
