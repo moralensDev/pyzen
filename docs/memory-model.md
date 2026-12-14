@@ -1,6 +1,6 @@
 # Modelo de memoria de Pyzen 0.1
 
-**Estado:** decisión propuesta para 0.1; el runtime aún no está implementado.
+**Estado:** implementado en `pyzen-runtime` (`ADR-0009` y `ADR-0022`).
 
 ## 1. Principios
 

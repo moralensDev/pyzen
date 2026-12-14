@@ -1,9 +1,9 @@
 # Arquitectura del compilador Pyzen
 
-**Estado:** frontend, sistema de tipos, IR verificada y backend Cranelift para
-primitivos implementados (`pyzen-source`, `pyzen-diagnostics`, `pyzen-lexer`,
-`pyzen-ast`, `pyzen-parser`, `pyzen-sema`, `pyzen-ir`, `pyzen-codegen`); runtime
-de arena y enlazado autónomo planificados para la Fase 8.
+**Estado:** pipeline completo de compilación nativa implementado de extremo a
+extremo (`pyzen-source`, `pyzen-diagnostics`, `pyzen-lexer`, `pyzen-ast`,
+`pyzen-parser`, `pyzen-sema`, `pyzen-ir`, `pyzen-codegen`, `pyzen-runtime`);
+optimizaciones conservadoras (Fase 9) y CLI `pyzen` (Fase 10) planificadas.
 
 ## 1. Visión general
 
@@ -129,19 +129,28 @@ Responsabilidad:
 
 Responsabilidad:
 
-- Verificación previa de `pyzen-ir` y comprobación de restricciones del backend
-  (`E5001`).
-- Traducción a Cranelift CLIF y generación de archivos objeto nativos `.o`
-  (actualmente para `int`, `float`, `bool`, `None`, globales, funciones y flujo
-  de control con trampas `E6001`/`E6002`; cadenas, colecciones y enlazado se
-  completan en la Fase 8).
+- Verificación previa de `pyzen-ir` y comprobación de arquitectura objetivo de
+  64 bits (`E5001`).
+- Traducción completa de Pyzen 0.1 a Cranelift CLIF, generación de archivos
+  objeto nativos `.o` con metadatos de diagnóstico en `.rodata` y enlazado con
+  `libpyzen_runtime.a` en ejecutables nativos autónomos (`E5002`, `E5003`).
+
+#### `pyzen-runtime`
+
+Responsabilidad:
+
+- Arena de proceso segura basada en handles de 64 bits con detección de OOM
+  (`E6004`).
+- Operaciones nativas de `str`, `list[T]`, `tuple[...]`, `range`, `print` e
+  `input` (`E6005`).
+- Renderizado de diagnósticos de ejecución `E6001`–`E6005` mediante
+  `pyzen-diagnostics` y salida limpia del proceso.
 
 ### 3.2. Planificadas
 
 | Crate | Responsabilidad | Fase |
 | --- | --- | --- |
-| `pyzen-runtime` | Arena de memoria, E/S, cadenas, listas, tuplas y errores de runtime | 8, 11 |
-| `pyzen-cli` | Orquestación del pipeline, CLI `pyzen` y proyectos | 10, 12 |
+| `pyzen-cli` | Orquestación de usuario, CLI `pyzen` y gestión de proyectos | 10, 12 |
 
 No se crearán crates vacías. Cada crate se añadirá cuando tenga una
 responsabilidad y pruebas reales.

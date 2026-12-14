@@ -437,3 +437,40 @@ con símbolos de `libc` cuando llegue el enlazado en la Fase 8.
   reales y verificables sin `unsafe`.
 - La frontera ABI con `pyzen-runtime` (Fase 8) queda definida y probada con
   anticipación.
+
+---
+
+## ADR-0022 — Arena de handles de 64 bits y enlazado estático de `pyzen-runtime` (Fase 8)
+
+**Estado:** aceptada.
+
+**Contexto:** la Fase 8 requiere representar `str`, `list[T]`, `tuple[...]` y
+`range` en tiempo de ejecución, formatear diagnósticos `E6001`–`E6005` con
+ubicación exacta incluso fuera del directorio del compilador y generar
+ejecutables autónomos sin Python.
+
+**Decisión:**
+
+1. Representar los valores de arena (`str`, `list[T]`, `tuple[...]`, `range`) en
+   la ABI nativa como **handles enteros opacos de 64 bits (`u64` / `I64`)** que
+   indexan tablas verificadas en `pyzen_runtime::arena::RuntimeState` (con el
+   handle `0` reservado como centinela vacío seguro para cada categoría).
+2. Almacenar los elementos de `list[T]` y `tuple[...]` en ranuras uniformes de
+   64 bits (`u64`), empaquetando `float` mediante `bitcast` IEEE-754 y
+   `bool`/`None` mediante extensión cero desde `I8`.
+3. Mantener `#![forbid(unsafe_code)]` en `pyzen-codegen` y en los submódulos
+   `arena`, `format` y `trap` de `pyzen-runtime`, aislando `unsafe` únicamente
+   en la frontera `extern "C"` de `crates/pyzen-runtime/src/lib.rs`.
+4. Incrustar en `.rodata` del ejecutable el nombre y texto del archivo fuente
+   para que `pyzen-runtime` renderice diagnósticos `E6001`–`E6005` completos
+   mediante `pyzen-diagnostics` sin necesitar el archivo `.pyzen` en disco.
+5. Compilar `pyzen-runtime` como `staticlib` (`libpyzen_runtime.a`) y enlazarlo
+   junto al objeto de Cranelift mediante el driver C del sistema (`cc` +
+   `-lpthread -ldl -lm`).
+
+**Consecuencias:**
+
+- Cero desreferencias de punteros crudos para objetos del lenguaje y cero riesgo
+  de *use-after-free* o *null dereference*.
+- Los ejecutables generados son binarios nativos autónomos que funcionan en
+  cualquier directorio (`/tmp`, otro equipo Linux `x86-64`) sin Python ni Rust.

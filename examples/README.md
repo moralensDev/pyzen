@@ -1,8 +1,14 @@
 # Ejemplos de Pyzen
 
-Estos archivos describen el lenguaje especificado y son verificados
-automáticamente por el frontend (`pyzen-lexer`, `pyzen-parser` y `pyzen-sema`).
-La generación de código y ejecución nativa llegarán en las fases 6-8.
+Estos archivos constituyen la suite de conformidad ejecutable de Pyzen 0.1:
+
+- Los **28 ejemplos válidos** son verificados estáticamente, traducidos a IR y
+  compilados a **ejecutables nativos autónomos** que se ejecutan en pruebas de
+  integración comprobando su `stdout` exacto.
+- Los **64 ejemplos inválidos** son rechazados en compilación verificando su
+  código exacto de `invalid/cases.toml`.
+- Los **7 ejemplos de runtime** se compilan a ejecutables nativos y se verifica
+  que terminan con código `1` y el diagnóstico `E6001`–`E6003` correspondiente.
 
 ## Estructura
 

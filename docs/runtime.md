@@ -1,7 +1,7 @@
 # Runtime de Pyzen
 
-**Estado:** especificado; no implementado.  
-**Fase prevista:** 8 (runtime y ejecutables nativos).
+**Estado:** implementado en `pyzen-runtime` y enlazado por `pyzen-codegen` (Fase 8).  
+**Fase:** 8 (runtime y ejecutables nativos — completada).
 
 ## 1. Objetivo
 
@@ -171,45 +171,48 @@ No hay excepciones de usuario en 0.1. No hay `try`/`except`, `raise` ni
 
 El runtime no debe ocultar errores ni convertir fallos en éxitos.
 
-## 10. Enlazado
+## 10. Enlazado y dependencias del sistema
 
-El ejecutable se produce en dos pasos:
+El ejecutable se produce en dos pasos (`pyzen_codegen::compile_source_to_executable`):
 
-1. El backend genera un archivo objeto.
-2. El linker combina el objeto con el runtime y las bibliotecas del sistema.
+1. `pyzen-codegen` genera un archivo objeto nativo `.o` con Cranelift que
+   incluye el código del módulo (`pyzen_module_init`), los metadatos de fuente en
+   `.rodata` para diagnósticos y la función `main` de entrada C.
+2. `pyzen_codegen::link_executable` invoca al enlazador del sistema (`cc`,
+   configurable con `PYZEN_CC`) combinando el `.o` con `libpyzen_runtime.a`
+   (configurable con `PYZEN_RUNTIME_LIB` o localizado automáticamente respecto al
+   ejecutable del compilador).
 
-Requisitos:
+Dependencias externas del binario final en Linux `x86-64`:
 
-- El ejecutable funciona fuera del directorio del compilador.
-- No requiere Python.
-- Las dependencias externas están documentadas.
-- Los símbolos del runtime tienen nombres estables.
-- El linker detecta símbolos faltantes y produce un error claro.
+- Bibliotecas estándar del sistema operativo: `libc`, `libm`, `libpthread`,
+  `libdl` (enlazadas dinámicamente como cualquier binario nativo estándar de
+  Linux).
+- **Cero dependencia** de Python, `libpython`, Rust o del directorio de trabajo
+  del compilador.
 
 ## 11. Distribución
 
-En 0.1, el runtime se enlaza estáticamente con el ejecutable cuando sea posible.
-Si se usa enlazado dinámico, se documentará qué bibliotecas deben distribuirse.
+El runtime (`libpyzen_runtime.a`) se enlaza **estáticamente** dentro de cada
+ejecutable generado (`-Wl,--gc-sections` elimina secciones no usadas).
 
 Plataformas:
 
-1. Linux x86-64 (primera).
-2. Windows x86-64.
-3. macOS ARM64.
-
-No se declarará compatibilidad multiplataforma hasta probar compilador, runtime
-y enlazado en cada sistema.
+1. Linux x86-64 (verificada con los 28 ejemplos válidos y 7 de runtime).
+2. Windows x86-64 (planificada en Fase 17).
+3. macOS ARM64 (planificada en Fase 17).
 
 ## 12. Estado
 
-No implementado. No existe todavía:
+Implementado y probado en `crates/pyzen-runtime` y
+`crates/pyzen-codegen/tests/native_execution.rs`:
 
-- Arena.
-- Funciones de impresión.
-- Entrada.
-- Cadenas en runtime.
-- Listas ni tuplas.
-- Enlazador.
-- Ejecutables nativos.
-
-Este documento describe el contrato previsto, no una implementación existente.
+- Arena de proceso basada en handles seguros de 64 bits con detección de OOM
+  (`E6004`).
+- Funciones de impresión (`int`, `float`, `bool`, `str`) y `input()` (`E6005`).
+- Cadenas UTF-8, concatenación, longitud en escalares Unicode y comparación.
+- Listas mutables por índice (`E6003`), tuplas heterogéneas y `range(1..3 args)`.
+- Diagnósticos de ejecución `E6001`–`E6005` renderizados con `pyzen-diagnostics`
+  usando metadatos incrustados en `.rodata`.
+- Enlazador y generación de ejecutables nativos autónomos verificados fuera del
+  directorio del compilador (`/tmp` con entorno vacío).

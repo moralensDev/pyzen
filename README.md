@@ -6,15 +6,14 @@ Pyzen es un lenguaje de programación con sintaxis de Python, tipado estático
 obligatorio y compilación a ejecutables nativos. El compilador se implementa en
 Rust y el backend previsto utiliza Cranelift.
 
-> **Estado actual: Fases 0 a 7 completadas (Frontend completo, IR verificada y Backend Cranelift emitiendo archivos objeto `.o`).**
-> El compilador dispone de diagnósticos estructurados (terminal, ANSI y JSON),
-> lexer con indentación, AST, parser con recuperación, comprobador estático de
-> tipos y flujo (`pyzen-sema`), representación intermedia CFG con verificador
-> (`pyzen-ir`) y backend nativo Cranelift (`pyzen-codegen`) generando archivos
-> objeto `.o` reales y probados en CPU para tipos primitivos (`int`, `float`,
-> `bool`, `None`), funciones, recursión y flujo de control.
-> Todavía **no** están implementados el runtime nativo completo con arena y
-> enlazado autónomo (Fase 8), las optimizaciones (Fase 9) ni la CLI `pyzen` (Fase 10).
+> **Estado actual: Fases 0 a 8 completadas (Compilación nativa AOT completa a ejecutables autónomos).**
+> El compilador traduce todo el lenguaje Pyzen 0.1 especificado (primitivos,
+> cadenas UTF-8, listas mutables por índice, tuplas, `range`, funciones,
+> recursión y `print`/`input`) a **ejecutables nativos autónomos** mediante
+> Cranelift (`pyzen-codegen`) y el runtime estático con arena (`pyzen-runtime`),
+> ejecutándose fuera del directorio del compilador y sin requerir Python.
+> Siguientes fases en orden estricto: optimizaciones conservadoras sobre la IR
+> (Fase 9) y la interfaz de línea de comandos `pyzen` (Fase 10).
 
 ## Qué contiene el repositorio
 
@@ -26,8 +25,9 @@ Rust y el backend previsto utiliza Cranelift.
   [SECURITY.md](SECURITY.md) y plantillas obligatorias de PR/Issues).
 - Suite de conformidad en `examples/` (28 programas válidos, 64 inválidos con
   código esperado en `cases.toml` y 7 casos de error en tiempo de ejecución).
-- Workspace de Cargo con ocho crates reales con `#![forbid(unsafe_code)]` (las
-  siete primeras sin dependencias externas; `pyzen-codegen` sobre Cranelift):
+- Workspace de Cargo con nueve crates reales (las ocho crates del compilador con
+  `#![forbid(unsafe_code)]`, y `pyzen-runtime` aislando únicamente la frontera
+  FFI `extern "C"`):
   - `pyzen-source`: archivos fuente, spans y conversión de offsets a línea/columna.
   - `pyzen-diagnostics`: modelo estructurado, renderizado en terminal (plano/ANSI) y serialización JSON RFC 8259.
   - `pyzen-lexer`: análisis léxico UTF-8, literales numéricos/cadenas y pila `INDENT`/`DEDENT`.
@@ -35,7 +35,8 @@ Rust y el backend previsto utiliza Cranelift.
   - `pyzen-parser`: parser por descenso recursivo, precedencia y recuperación de errores.
   - `pyzen-sema`: tipos estáticos, ámbitos, lectura verificada de globales, mutación de listas por índice, asignación definida y análisis de retornos.
   - `pyzen-ir`: representación intermedia CFG monomórfica, traducción desde el AST tipado, impresor textual y verificador interno (`E4001`–`E4003`).
-  - `pyzen-codegen`: backend Cranelift (`0.121.2`) que traduce `pyzen-ir` verificada a archivos objeto nativos `.o` con aritmética `i64` comprobada (`E6001`/`E6002`).
+  - `pyzen-codegen`: backend Cranelift (`0.121.2`) completo y enlazador de ejecutables nativos autónomos (`E5001`–`E5003`).
+  - `pyzen-runtime`: biblioteca estática (`libpyzen_runtime.a`) con arena segura de handles de 64 bits (`E6004`), cadenas, listas (`E6003`), tuplas, `range`, E/S (`E6005`) y diagnósticos de ejecución `E6001`–`E6005`.
 - Sistema de pruebas unitarias y de conformidad, scripts reproducibles e integración continua.
 
 ## Requisitos
@@ -85,7 +86,8 @@ crates/pyzen-ast/          Árbol de sintaxis abstracta (AST)
 crates/pyzen-parser/       Parser recursivo con recuperación de errores
 crates/pyzen-sema/         Tipos estáticos, ámbitos y análisis de flujo
 crates/pyzen-ir/           IR propia con bloques básicos y verificador interno
-crates/pyzen-codegen/      Backend Cranelift y emisión de archivos objeto (.o)
+crates/pyzen-codegen/      Backend Cranelift y enlazador de ejecutables
+crates/pyzen-runtime/      Runtime nativo estático y arena de memoria
 examples/                  Suite de conformidad del lenguaje (valid/invalid/runtime)
 tests/                     Estrategia de pruebas y futuros fixtures nativos
 scripts/                   Build y comprobaciones reproducibles
@@ -109,6 +111,7 @@ scripts/                   Build y comprobaciones reproducibles
 - [Revisión de las Fases 2-5 (Frontend y Tipos)](docs/phase-5-review.md)
 - [Revisión de la Fase 6 e integración JSON/Open Source](docs/phase-6-review.md)
 - [Revisión de la Fase 7 (Backend Cranelift)](docs/phase-7-review.md)
+- [Revisión de la Fase 8 (Runtime y ejecutables nativos)](docs/phase-8-review.md)
 - [Technical Overview (English)](docs/TECHNICAL_OVERVIEW_EN.md)
 - [Estrategia Open Source y difusión técnica](docs/OPEN_SOURCE_STRATEGY_AND_OUTREACH.md)
 

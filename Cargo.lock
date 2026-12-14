@@ -357,6 +357,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pyzen-runtime"
+version = "0.1.0"
+dependencies = [
+ "pyzen-diagnostics",
+ "pyzen-source",
+]
+
+[[package]]
 name = "pyzen-sema"
 version = "0.1.0"
 dependencies = [

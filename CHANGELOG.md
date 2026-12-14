@@ -9,6 +9,19 @@ y el proyecto utiliza versionado semántico.
 
 ### Añadido
 
+- `pyzen-runtime` y enlazador autónomo en `pyzen-codegen` (Fase 8):
+  - Biblioteca estática nativa (`libpyzen_runtime.a`) sin dependencias externas,
+    con arena de proceso basada en handles seguros de 64 bits y detección de OOM
+    (`E6004`).
+  - Soporte nativo completo de cadenas UTF-8 (`+`, comparaciones, `len` en
+    escalares Unicode, `str(...)`, `input()`), listas mutables por índice con
+    verificación de límites (`E6003`), tuplas heterogéneas y `range(1..3 args)`.
+  - Renderizado de diagnósticos de ejecución `E6001`–`E6005` en `stderr` con
+    línea, columna y subrayado `^` usando metadatos incrustados en `.rodata`.
+  - `compile_source_to_executable` y `link_executable` (`E5003`), verificados
+    compilando y ejecutando los **28 ejemplos válidos** y los **7 ejemplos de
+    runtime** como binarios independientes en `/tmp` con entorno vacío (sin
+    Python).
 - `pyzen-codegen` (Fase 7): backend nativo con Cranelift (`0.121.2`) y
   `#![forbid(unsafe_code)]` que traduce `pyzen-ir` verificada a archivos objeto
   relocalizables `.o` (ELF/COFF/Mach-O) para tipos primitivos (`int`, `float`,
@@ -62,6 +75,5 @@ y el proyecto utiliza versionado semántico.
 
 ### Limitaciones conocidas
 
-- Todavía no existen `pyzen-runtime` ni el enlazado autónomo de ejecutables con
-  cadenas/colecciones en arena (Fase 8), el optimizador de IR (Fase 9) ni la CLI
-  `pyzen` (Fase 10).
+- Todavía no existen el optimizador de IR (Fase 9) ni el binario CLI `pyzen`
+  para usuarios finales en terminal (Fase 10).

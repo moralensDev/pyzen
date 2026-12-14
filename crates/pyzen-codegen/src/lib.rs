@@ -1,13 +1,9 @@
-//! Cranelift native machine-code backend for Pyzen (Phase 7).
+//! Cranelift native machine-code backend and executable linker for Pyzen (Phases 7–8).
 //!
 //! Translates verified [`pyzen_ir::IrModule`]s into native relocatable object
-//! files (`.o` — ELF on Linux `x86-64`, COFF on Windows, Mach-O on macOS).
-//!
-//! Following the Phase 7 strategy, this crate generates complete, checked
-//! native machine code for primitive types (`int`, `float`, `bool`, `None`),
-//! functions, recursion, globals, comparisons, and control flow, while
-//! validating incoming IR with [`pyzen_ir::verify_module`] and rejecting
-//! non-primitive arena types cleanly with `E5001` until Phase 8 (`pyzen-runtime`).
+//! files (`.o` — ELF on Linux `x86-64`, COFF on Windows, Mach-O on macOS) and
+//! links them with `pyzen-runtime` (`libpyzen_runtime.a`) to produce standalone
+//! native executables that run without any Python installation.
 //!
 //! # Example
 //!
@@ -15,10 +11,7 @@
 //! use pyzen_codegen::compile_source_to_object;
 //! use pyzen_source::SourceFile;
 //!
-//! let source = SourceFile::new(
-//!     "fact.pyzen",
-//!     "def factorial(n: int) -> int:\n    if n <= 1:\n        return 1\n    return n * factorial(n - 1)\nprint(factorial(5))\n",
-//! );
+//! let source = SourceFile::new("hello.pyzen", "print(\"Hola, Pyzen\")\n");
 //! let obj_bytes = compile_source_to_object(&source).expect("compiles to native object");
 //! assert!(obj_bytes.len() > 64);
 //! ```
@@ -26,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 mod abi;
+mod linker;
 mod translate;
 
 use std::fs;
@@ -40,25 +34,24 @@ pub use abi::{
     MODULE_INIT_SYMBOL, RuntimeSymbol, check_backend_restrictions, clif_type, mangle_global_slot,
     mangle_user_function,
 };
+pub use linker::{LinkOptions, link_executable, resolve_runtime_archive};
 
 /// Compiles `source` through the entire frontend, IR verifier, and Cranelift
-/// backend into native object file bytes for the host architecture.
+/// backend into relocatable native object file bytes (without C `main`).
 ///
 /// # Errors
 ///
-/// Returns structured diagnostics if lexing, parsing, type-checking, IR
-/// verification, backend restriction checks (`E5001`), or Cranelift code
-/// emission (`E5002`) fails.
+/// Returns structured diagnostics if any compilation or verification phase fails.
 pub fn compile_source_to_object(source: &SourceFile) -> Result<Vec<u8>, Vec<Diagnostic>> {
     let ir_module = lower_source(source)?;
     compile_ir_to_object(&ir_module, Some(source), source.name())
 }
 
-/// Compiles `source` and writes the resulting native `.o` object file to `output_path`.
+/// Compiles `source` and writes the resulting relocatable `.o` object file to `output_path`.
 ///
 /// # Errors
 ///
-/// Returns diagnostics on compilation failure or `E7003` if writing `output_path` fails.
+/// Returns diagnostics on compilation failure or `E7003` on file I/O failure.
 pub fn write_source_object_file(
     source: &SourceFile,
     output_path: &Path,
@@ -75,31 +68,48 @@ pub fn write_source_object_file(
     })
 }
 
-/// Compiles an [`IrModule`] into native object file bytes for the host architecture.
-///
-/// Always runs [`pyzen_ir::verify_module`] and [`check_backend_restrictions`]
-/// before invoking Cranelift so invalid IR is never accepted by the backend.
+/// Compiles `source` end-to-end and links it with `pyzen-runtime` into a
+/// standalone native executable at `output_executable`.
 ///
 /// # Errors
 ///
-/// Returns diagnostics on IR verification (`E4001`–`E4003`), unsupported Phase 7
-/// types (`E5001`), or Cranelift compilation failure (`E5002`).
+/// Returns structured diagnostics on frontend, IR, codegen, or linking (`E5003`) errors.
+pub fn compile_source_to_executable(
+    source: &SourceFile,
+    output_executable: &Path,
+    link_options: &LinkOptions,
+) -> Result<(), Vec<Diagnostic>> {
+    let ir_module = lower_source(source)?;
+    verify_module(&ir_module)?;
+    let isa = translate::build_host_isa().map_err(|d| vec![d])?;
+    let obj_bytes = translate::emit_object(&ir_module, Some(source), source.name(), isa, true)?;
+    link_executable(&obj_bytes, output_executable, link_options)
+}
+
+/// Compiles an [`IrModule`] into relocatable native object file bytes for the host architecture.
+///
+/// Always runs [`pyzen_ir::verify_module`] before invoking Cranelift so invalid
+/// IR is never accepted by the backend.
+///
+/// # Errors
+///
+/// Returns diagnostics on IR verification (`E4001`–`E4003`), target checks (`E5001`),
+/// or Cranelift compilation failure (`E5002`).
 pub fn compile_ir_to_object(
     ir_module: &IrModule,
     source: Option<&SourceFile>,
     module_name: &str,
 ) -> Result<Vec<u8>, Vec<Diagnostic>> {
     verify_module(ir_module)?;
-    check_backend_restrictions(ir_module)?;
     let isa = translate::build_host_isa().map_err(|d| vec![d])?;
-    translate::emit_object(ir_module, source, module_name, isa)
+    translate::emit_object(ir_module, source, module_name, isa, false)
 }
 
-/// Compiles an [`IrModule`] into native object file bytes for an explicit target [`Triple`].
+/// Compiles an [`IrModule`] into relocatable object bytes for an explicit target [`Triple`].
 ///
 /// # Errors
 ///
-/// Returns diagnostics on IR verification, unsupported types, or target ISA setup errors.
+/// Returns diagnostics on IR verification, 32-bit target restriction (`E5001`), or codegen errors.
 pub fn compile_ir_for_target(
     ir_module: &IrModule,
     source: Option<&SourceFile>,
@@ -107,13 +117,14 @@ pub fn compile_ir_for_target(
     target: Triple,
 ) -> Result<Vec<u8>, Vec<Diagnostic>> {
     verify_module(ir_module)?;
-    check_backend_restrictions(ir_module)?;
     let isa = translate::build_target_isa(target).map_err(|d| vec![d])?;
-    translate::emit_object(ir_module, source, module_name, isa)
+    translate::emit_object(ir_module, source, module_name, isa, false)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::str::FromStr;
+
     use object::{Object, ObjectSymbol};
     use pyzen_diagnostics::codes;
     use pyzen_ir::{
@@ -121,21 +132,23 @@ mod tests {
         TempId, Terminator,
     };
     use pyzen_source::{SourceFile, Span};
+    use target_lexicon::Triple;
 
     use super::{
-        MODULE_INIT_SYMBOL, RuntimeSymbol, compile_ir_to_object, compile_source_to_object,
-        mangle_user_function,
+        LinkOptions, MODULE_INIT_SYMBOL, RuntimeSymbol, compile_ir_for_target,
+        compile_ir_to_object, compile_source_to_object, link_executable, mangle_user_function,
     };
 
     #[test]
     fn emits_valid_elf_object_with_expected_exported_and_imported_symbols() {
         let src = SourceFile::new(
-            "math.pyzen",
+            "full.pyzen",
             concat!(
-                "FACTOR: int = 10\n",
-                "def calcular(a: int, b: int) -> int:\n",
-                "    return (a + b) * FACTOR\n",
-                "print(calcular(2, 3))\n",
+                "SALUDO: str = \"Hola\"\n",
+                "def eco(xs: list[int]) -> int:\n",
+                "    return len(xs)\n",
+                "print(SALUDO)\n",
+                "print(eco([1, 2, 3]))\n",
             ),
         );
         let bytes = compile_source_to_object(&src).expect("should compile to object");
@@ -150,18 +163,22 @@ mod tests {
         assert!(
             sym_names
                 .iter()
-                .any(|n| n.contains(&mangle_user_function("calcular")))
+                .any(|n| n.contains(&mangle_user_function("eco")))
         );
         assert!(
             sym_names
                 .iter()
-                .any(|n| n.contains(RuntimeSymbol::PrintInt.symbol_name()))
+                .any(|n| n.contains(RuntimeSymbol::PrintStr.symbol_name()))
+        );
+        assert!(
+            sym_names
+                .iter()
+                .any(|n| n.contains(RuntimeSymbol::ListNew.symbol_name()))
         );
     }
 
     #[test]
     fn backend_refuses_unverified_invalid_ir() {
-        // Malformed IR: returns an `int` from a `unit` entry function.
         let bad_module = IrModule {
             globals: Vec::new(),
             functions: vec![IrFunction {
@@ -198,21 +215,29 @@ mod tests {
     }
 
     #[test]
-    fn backend_reports_e5001_for_arena_types_deferred_to_phase_8() {
-        for deferred_src in [
-            "s: str = \"hola\"\nprint(s)\n",
-            "xs: list[int] = [1, 2]\n",
-            "t: tuple[int, int] = (1, 2)\n",
-            "for i in range(3):\n    print(i)\n",
-        ] {
-            let src = SourceFile::new("deferred.pyzen", deferred_src);
-            let errs = compile_source_to_object(&src)
-                .expect_err("Phase 7 must reject arena types cleanly");
-            assert!(
-                errs.iter()
-                    .any(|d| d.code() == codes::E5001_UNSUPPORTED_TYPE),
-                "expected E5001 for:\n{deferred_src}\ngot: {errs:?}"
-            );
+    fn rejects_32_bit_targets_with_e5001_and_missing_linker_with_e5003() {
+        let src = SourceFile::new("x.pyzen", "print(1)\n");
+        let ir = pyzen_ir::lower_source(&src).expect("lower");
+        if let Ok(triple32) = Triple::from_str("i686-unknown-linux-gnu") {
+            let errs = compile_ir_for_target(&ir, Some(&src), "x", triple32)
+                .expect_err("32-bit unsupported");
+            assert!(errs.iter().any(|d| {
+                d.code() == codes::E5001_UNSUPPORTED_TYPE
+                    || d.code() == codes::E5002_CODEGEN_FAILURE
+            }));
         }
+
+        let obj = compile_source_to_object(&src).expect("object");
+        let opts = LinkOptions {
+            runtime_archive: None,
+            linker_driver: Some("/nonexistent/pyzen_fake_linker_binary".to_owned()),
+        };
+        let link_errs = link_executable(&obj, std::path::Path::new("/tmp/pyzen_nope"), &opts)
+            .expect_err("missing linker driver must report E5003");
+        assert!(
+            link_errs
+                .iter()
+                .any(|d| d.code() == codes::E5003_LINK_FAILURE)
+        );
     }
 }

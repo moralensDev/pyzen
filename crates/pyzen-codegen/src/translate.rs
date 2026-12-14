@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 
 use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{
-    Block as ClifBlock, FuncRef, InstBuilder, MemFlags, TrapCode, Type as ClifType, Value, types,
+    AbiParam, Block as ClifBlock, FuncRef, InstBuilder, MemFlags, Signature, TrapCode,
+    Type as ClifType, Value, types,
 };
 use cranelift_codegen::isa::OwnedTargetIsa;
 use cranelift_codegen::settings::{self, Configurable};
@@ -72,9 +73,11 @@ pub(crate) fn emit_object(
     source: Option<&SourceFile>,
     module_name: &str,
     isa: OwnedTargetIsa,
+    emit_c_main: bool,
 ) -> Result<Vec<u8>, Vec<Diagnostic>> {
     let call_conv = isa.default_call_conv();
     let ptr_ty = isa.pointer_type();
+    crate::abi::check_backend_restrictions(ir_module, ptr_ty)?;
 
     let obj_builder = ObjectBuilder::new(
         isa,
@@ -89,18 +92,12 @@ pub(crate) fn emit_object(
     })?;
 
     let mut obj_module = ObjectModule::new(obj_builder);
+    let mut data_desc = DataDescription::new();
 
     // 1. Declare and zero-initialize all module-level global variable slots in `.bss`.
     let mut global_data_ids: BTreeMap<GlobalId, (DataId, IrType)> = BTreeMap::new();
-    let mut data_desc = DataDescription::new();
-
     for global in &ir_module.globals {
-        let Some(size) = storage_size_bytes(&global.ty) else {
-            return Err(vec![Diagnostic::error(
-                codes::E5001_UNSUPPORTED_TYPE,
-                format!("tipo global `{}` no soportado en Fase 7", global.ty),
-            )]);
-        };
+        let size = storage_size_bytes(&global.ty);
         let sym_name = mangle_global_slot(global.id.0, &global.name);
         let data_id = obj_module
             .declare_data(&sym_name, Linkage::Local, true, false)
@@ -124,7 +121,33 @@ pub(crate) fn emit_object(
         global_data_ids.insert(global.id, (data_id, global.ty.clone()));
     }
 
-    // 2. Declare all IR functions upfront (enables recursion and forward calls).
+    // 2. Pre-intern all non-empty string literals in `.rodata`.
+    let mut string_rodata: BTreeMap<String, (DataId, usize)> = BTreeMap::new();
+    for func in &ir_module.functions {
+        for block in &func.blocks {
+            for inst in &block.instructions {
+                if let InstKind::Const {
+                    value: ConstValue::Str(s),
+                    ..
+                } = &inst.kind
+                    && !s.is_empty()
+                    && !string_rodata.contains_key(s)
+                {
+                    let idx = string_rodata.len();
+                    let sym_name = format!("pyzen_str_lit_{idx}");
+                    let data_id = define_readonly_bytes(
+                        &mut obj_module,
+                        &mut data_desc,
+                        &sym_name,
+                        s.as_bytes(),
+                    )?;
+                    string_rodata.insert(s.clone(), (data_id, s.len()));
+                }
+            }
+        }
+    }
+
+    // 3. Declare all IR functions upfront.
     let mut clif_func_ids: BTreeMap<FuncId, ClifFuncId> = BTreeMap::new();
     for func in &ir_module.functions {
         let is_entry = func.id == ir_module.entry_func;
@@ -133,12 +156,7 @@ pub(crate) fn emit_object(
         } else {
             mangle_user_function(&func.name)
         };
-        let Some(sig) = function_signature(func, is_entry, call_conv) else {
-            return Err(vec![Diagnostic::error(
-                codes::E5001_UNSUPPORTED_TYPE,
-                format!("firma no soportada en `{}`", func.name),
-            )]);
-        };
+        let sig = function_signature(func, is_entry, call_conv);
         let fid = obj_module
             .declare_function(&sym_name, Linkage::Export, &sig)
             .map_err(|err| {
@@ -149,16 +167,10 @@ pub(crate) fn emit_object(
         clif_func_ids.insert(func.id, fid);
     }
 
-    // 3. Declare external runtime functions (`Linkage::Import`).
+    // 4. Declare external runtime functions (`Linkage::Import`).
     let mut rt_func_ids: BTreeMap<RuntimeSymbol, ClifFuncId> = BTreeMap::new();
-    for rt in [
-        RuntimeSymbol::PrintInt,
-        RuntimeSymbol::PrintFloat,
-        RuntimeSymbol::PrintBool,
-        RuntimeSymbol::TrapDivZero,
-        RuntimeSymbol::TrapOverflow,
-    ] {
-        let sig = rt.signature(call_conv);
+    for &rt in RuntimeSymbol::ALL {
+        let sig = rt.signature(call_conv, ptr_ty);
         let fid = obj_module
             .declare_function(rt.symbol_name(), Linkage::Import, &sig)
             .map_err(|err| {
@@ -170,16 +182,14 @@ pub(crate) fn emit_object(
         rt_func_ids.insert(rt, fid);
     }
 
-    // 4. Translate and compile each IR function into native machine code.
+    // 5. Translate and compile each IR function into native machine code.
     let mut ctx = obj_module.make_context();
     let mut fn_builder_ctx = FunctionBuilderContext::new();
 
     for func in &ir_module.functions {
         let is_entry = func.id == ir_module.entry_func;
         let clif_fid = clif_func_ids[&func.id];
-        let Some(sig) = function_signature(func, is_entry, call_conv) else {
-            return Err(vec![codegen_err("firma inválida en traducción")]);
-        };
+        let sig = function_signature(func, is_entry, call_conv);
 
         obj_module.clear_context(&mut ctx);
         ctx.func.signature = sig;
@@ -188,11 +198,11 @@ pub(crate) fn emit_object(
             func,
             is_entry,
             ptr_ty,
-            source,
             &mut obj_module,
             &mut ctx.func,
             &mut fn_builder_ctx,
             &global_data_ids,
+            &string_rodata,
             &clif_func_ids,
             &rt_func_ids,
         )?;
@@ -210,7 +220,24 @@ pub(crate) fn emit_object(
             })?;
     }
 
-    // 5. Emit the final ELF / COFF / Mach-O object file bytes.
+    // 6. Optionally emit C `main(argc, argv) -> i32` invoking `pyzen_rt_run_main`
+    //    with embedded `.rodata` source filename and text for standalone executables.
+    if emit_c_main {
+        emit_executable_main_wrapper(
+            &mut obj_module,
+            &mut data_desc,
+            &mut ctx,
+            &mut fn_builder_ctx,
+            call_conv,
+            ptr_ty,
+            source,
+            module_name,
+            clif_func_ids[&ir_module.entry_func],
+            rt_func_ids[&RuntimeSymbol::RunMain],
+        )?;
+    }
+
+    // 7. Emit the final ELF / COFF / Mach-O object file bytes.
     let product = obj_module.finish();
     product.emit().map_err(|err| {
         vec![Diagnostic::error(
@@ -220,24 +247,144 @@ pub(crate) fn emit_object(
     })
 }
 
+fn define_readonly_bytes(
+    obj_module: &mut ObjectModule,
+    data_desc: &mut DataDescription,
+    sym_name: &str,
+    bytes: &[u8],
+) -> Result<DataId, Vec<Diagnostic>> {
+    let data_id = obj_module
+        .declare_data(sym_name, Linkage::Local, false, false)
+        .map_err(|err| {
+            vec![codegen_err(format!(
+                "error declarando rodata `{sym_name}`: {err}"
+            ))]
+        })?;
+    data_desc.clear();
+    data_desc.define(bytes.to_vec().into_boxed_slice());
+    obj_module.define_data(data_id, data_desc).map_err(|err| {
+        vec![codegen_err(format!(
+            "error definiendo rodata `{sym_name}`: {err}"
+        ))]
+    })?;
+    Ok(data_id)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_executable_main_wrapper(
+    obj_module: &mut ObjectModule,
+    data_desc: &mut DataDescription,
+    ctx: &mut cranelift_codegen::Context,
+    fn_builder_ctx: &mut FunctionBuilderContext,
+    call_conv: cranelift_codegen::isa::CallConv,
+    ptr_ty: ClifType,
+    source: Option<&SourceFile>,
+    module_name: &str,
+    module_init_fid: ClifFuncId,
+    run_main_fid: ClifFuncId,
+) -> Result<(), Vec<Diagnostic>> {
+    let file_bytes = source.map_or_else(|| module_name.as_bytes(), |s| s.name().as_bytes());
+    let src_bytes = source.map_or(&[][..], |s| s.text().as_bytes());
+
+    let file_data = if file_bytes.is_empty() {
+        None
+    } else {
+        Some(define_readonly_bytes(
+            obj_module,
+            data_desc,
+            "pyzen_meta_filename",
+            file_bytes,
+        )?)
+    };
+    let src_data = if src_bytes.is_empty() {
+        None
+    } else {
+        Some(define_readonly_bytes(
+            obj_module,
+            data_desc,
+            "pyzen_meta_source",
+            src_bytes,
+        )?)
+    };
+
+    let mut main_sig = Signature::new(call_conv);
+    main_sig.params.push(AbiParam::new(types::I32));
+    main_sig.params.push(AbiParam::new(ptr_ty));
+    main_sig.returns.push(AbiParam::new(types::I32));
+
+    let main_fid = obj_module
+        .declare_function("main", Linkage::Export, &main_sig)
+        .map_err(|err| vec![codegen_err(format!("error declarando `main`: {err}"))])?;
+
+    obj_module.clear_context(ctx);
+    ctx.func.signature = main_sig;
+
+    let file_gv = file_data.map(|d| obj_module.declare_data_in_func(d, &mut ctx.func));
+    let src_gv = src_data.map(|d| obj_module.declare_data_in_func(d, &mut ctx.func));
+    let init_fref = obj_module.declare_func_in_func(module_init_fid, &mut ctx.func);
+    let run_main_fref = obj_module.declare_func_in_func(run_main_fid, &mut ctx.func);
+
+    let mut builder = FunctionBuilder::new(&mut ctx.func, fn_builder_ctx);
+    let entry_bb = builder.create_block();
+    builder.append_block_params_for_function_params(entry_bb);
+    builder.switch_to_block(entry_bb);
+
+    let file_ptr = match file_gv {
+        Some(gv) => builder.ins().global_value(ptr_ty, gv),
+        None => builder.ins().iconst(ptr_ty, 0),
+    };
+    let file_len = builder
+        .ins()
+        .iconst(ptr_ty, i64::try_from(file_bytes.len()).unwrap_or(0));
+
+    let src_ptr = match src_gv {
+        Some(gv) => builder.ins().global_value(ptr_ty, gv),
+        None => builder.ins().iconst(ptr_ty, 0),
+    };
+    let src_len = builder
+        .ins()
+        .iconst(ptr_ty, i64::try_from(src_bytes.len()).unwrap_or(0));
+
+    let init_addr = builder.ins().func_addr(ptr_ty, init_fref);
+    let call = builder.ins().call(
+        run_main_fref,
+        &[file_ptr, file_len, src_ptr, src_len, init_addr],
+    );
+    let exit_code = builder.inst_results(call)[0];
+    builder.ins().return_(&[exit_code]);
+
+    builder.seal_all_blocks();
+    builder.finalize();
+
+    obj_module
+        .define_function(main_fid, ctx)
+        .map_err(|err| vec![codegen_err(format!("error compilando `main`: {err}"))])?;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn translate_function(
     func: &IrFunction,
     is_entry: bool,
     ptr_ty: ClifType,
-    source: Option<&SourceFile>,
     obj_module: &mut ObjectModule,
     clif_func: &mut cranelift_codegen::ir::Function,
     fn_builder_ctx: &mut FunctionBuilderContext,
     global_data_ids: &BTreeMap<GlobalId, (DataId, IrType)>,
+    string_rodata: &BTreeMap<String, (DataId, usize)>,
     clif_func_ids: &BTreeMap<FuncId, ClifFuncId>,
     rt_func_ids: &BTreeMap<RuntimeSymbol, ClifFuncId>,
 ) -> Result<(), Vec<Diagnostic>> {
-    // Pre-import module-level references inside `clif_func` before borrowing it in FunctionBuilder.
     let mut global_gv_map = BTreeMap::new();
     for (&gid, &(data_id, ref gty)) in global_data_ids {
         let gv = obj_module.declare_data_in_func(data_id, clif_func);
         global_gv_map.insert(gid, (gv, gty.clone()));
+    }
+
+    let mut str_gv_map = BTreeMap::new();
+    for (text, &(data_id, len)) in string_rodata {
+        let gv = obj_module.declare_data_in_func(data_id, clif_func);
+        str_gv_map.insert(text.clone(), (gv, len));
     }
 
     let mut func_ref_map: BTreeMap<FuncId, FuncRef> = BTreeMap::new();
@@ -254,7 +401,6 @@ fn translate_function(
 
     let mut builder = FunctionBuilder::new(clif_func, fn_builder_ctx);
 
-    // 1. Create Cranelift basic blocks matching `func.blocks`.
     let mut clif_blocks: BTreeMap<BlockId, ClifBlock> = BTreeMap::new();
     for block in &func.blocks {
         clif_blocks.insert(block.id, builder.create_block());
@@ -264,21 +410,16 @@ fn translate_function(
     builder.append_block_params_for_function_params(entry_clif);
     builder.switch_to_block(entry_clif);
 
-    // 2. Declare all local variable slots via `cranelift-frontend` (automatic SSA construction!).
     let mut local_vars: BTreeMap<LocalId, (Variable, ClifType)> = BTreeMap::new();
     for (idx, slot) in func.locals.iter().enumerate() {
-        let Some(vty) = clif_type(&slot.ty) else {
-            return Err(vec![codegen_err("tipo local no soportado en traducción")]);
-        };
+        let vty = clif_type(&slot.ty);
         let var = Variable::from_u32(u32::try_from(idx).unwrap_or(u32::MAX));
         builder.declare_var(var, vty);
-        // Zero-initialize every local slot on entry so Cranelift SSA never sees undef on dead paths.
         let zero_val = zero_value(&mut builder, vty);
         builder.def_var(var, zero_val);
         local_vars.insert(slot.id, (var, vty));
     }
 
-    // Bind incoming function parameters into their corresponding `LocalId` slots.
     let entry_params: Vec<Value> = builder.block_params(entry_clif).to_vec();
     for ((local_id, _), param_val) in func.params.iter().zip(entry_params) {
         if let Some(&(var, _)) = local_vars.get(local_id) {
@@ -286,22 +427,21 @@ fn translate_function(
         }
     }
 
-    // 3. Translate every basic block in order.
     let mut translator = BlockTranslator {
         func,
         is_entry,
         ptr_ty,
-        source,
         builder,
         clif_blocks,
         local_vars,
         global_gv_map,
+        str_gv_map,
         func_ref_map,
         rt_ref_map,
     };
 
     for block in &func.blocks {
-        translator.translate_block(block)?;
+        translator.translate_block(block);
     }
 
     translator.builder.seal_all_blocks();
@@ -313,17 +453,17 @@ struct BlockTranslator<'a, 'b> {
     func: &'a IrFunction,
     is_entry: bool,
     ptr_ty: ClifType,
-    source: Option<&'a SourceFile>,
     builder: FunctionBuilder<'b>,
     clif_blocks: BTreeMap<BlockId, ClifBlock>,
     local_vars: BTreeMap<LocalId, (Variable, ClifType)>,
     global_gv_map: BTreeMap<GlobalId, (cranelift_codegen::ir::GlobalValue, IrType)>,
+    str_gv_map: BTreeMap<String, (cranelift_codegen::ir::GlobalValue, usize)>,
     func_ref_map: BTreeMap<FuncId, FuncRef>,
     rt_ref_map: BTreeMap<RuntimeSymbol, FuncRef>,
 }
 
 impl BlockTranslator<'_, '_> {
-    fn translate_block(&mut self, block: &BasicBlock) -> Result<(), Vec<Diagnostic>> {
+    fn translate_block(&mut self, block: &BasicBlock) {
         let clif_bb = self.clif_blocks[&block.id];
         if block.id != self.func.entry {
             self.builder.switch_to_block(clif_bb);
@@ -332,7 +472,7 @@ impl BlockTranslator<'_, '_> {
         let mut temps: BTreeMap<TempId, Value> = BTreeMap::new();
 
         for inst in &block.instructions {
-            self.translate_inst(&inst.kind, inst.span, &mut temps)?;
+            self.translate_inst(&inst.kind, inst.span, &mut temps);
         }
 
         match &block.terminator {
@@ -361,16 +501,11 @@ impl BlockTranslator<'_, '_> {
                 }
             }
         }
-
-        Ok(())
     }
 
-    fn translate_inst(
-        &mut self,
-        kind: &InstKind,
-        span: Span,
-        temps: &mut BTreeMap<TempId, Value>,
-    ) -> Result<(), Vec<Diagnostic>> {
+    fn translate_inst(&mut self, kind: &InstKind, span: Span, temps: &mut BTreeMap<TempId, Value>) {
+        let (s_start, s_end) = self.span_bounds_vals(span);
+
         match kind {
             InstKind::Const { dst, value } => {
                 let val = match value {
@@ -378,10 +513,20 @@ impl BlockTranslator<'_, '_> {
                     ConstValue::Float(v) => self.builder.ins().f64const(*v),
                     ConstValue::Bool(b) => self.builder.ins().iconst(types::I8, i64::from(*b)),
                     ConstValue::Unit => self.builder.ins().iconst(types::I8, 0),
-                    ConstValue::Str(_) => {
-                        return Err(vec![codegen_err(
-                            "constante `str` inesperada tras filtro de Fase 7",
-                        )]);
+                    ConstValue::Str(s) => {
+                        if s.is_empty() {
+                            self.builder.ins().iconst(types::I64, 0)
+                        } else {
+                            let (gv, len) = self.str_gv_map[s];
+                            let ptr = self.builder.ins().global_value(self.ptr_ty, gv);
+                            let len_val = self
+                                .builder
+                                .ins()
+                                .iconst(self.ptr_ty, i64::try_from(len).unwrap_or(0));
+                            let fref = self.rt_ref_map[&RuntimeSymbol::StrConst];
+                            let call = self.builder.ins().call(fref, &[ptr, len_val]);
+                            self.builder.inst_results(call)[0]
+                        }
                     }
                 };
                 temps.insert(*dst, val);
@@ -401,7 +546,7 @@ impl BlockTranslator<'_, '_> {
 
             InstKind::LoadGlobal { dst, global } => {
                 let (gv, ref gty) = self.global_gv_map[global];
-                let vty = clif_type(gty).unwrap_or(types::I64);
+                let vty = clif_type(gty);
                 let addr = self.builder.ins().global_value(self.ptr_ty, gv);
                 let val = self.builder.ins().load(vty, MemFlags::trusted(), addr, 0);
                 temps.insert(*dst, val);
@@ -465,7 +610,9 @@ impl BlockTranslator<'_, '_> {
                         self.builder.ins().fsub(a, prod)
                     }
                     IrBinOp::ConcatStr => {
-                        return Err(vec![codegen_err("concat.str inesperado en Fase 7")]);
+                        let fref = self.rt_ref_map[&RuntimeSymbol::StrConcat];
+                        let call = self.builder.ins().call(fref, &[a, b, s_start, s_end]);
+                        self.builder.inst_results(call)[0]
                     }
                 };
                 temps.insert(*dst, val);
@@ -482,31 +629,140 @@ impl BlockTranslator<'_, '_> {
                 let b = temps[rhs];
                 let val = match domain {
                     IrCmpDomain::Int | IrCmpDomain::Bool | IrCmpDomain::Unit => {
-                        let cc = match op {
-                            IrCmpOp::Eq => IntCC::Equal,
-                            IrCmpOp::NotEq => IntCC::NotEqual,
-                            IrCmpOp::Lt => IntCC::SignedLessThan,
-                            IrCmpOp::LtEq => IntCC::SignedLessThanOrEqual,
-                            IrCmpOp::Gt => IntCC::SignedGreaterThan,
-                            IrCmpOp::GtEq => IntCC::SignedGreaterThanOrEqual,
-                        };
+                        let cc = int_cc(*op);
                         self.builder.ins().icmp(cc, a, b)
                     }
                     IrCmpDomain::Float => {
-                        let cc = match op {
-                            IrCmpOp::Eq => FloatCC::Equal,
-                            IrCmpOp::NotEq => FloatCC::NotEqual,
-                            IrCmpOp::Lt => FloatCC::LessThan,
-                            IrCmpOp::LtEq => FloatCC::LessThanOrEqual,
-                            IrCmpOp::Gt => FloatCC::GreaterThan,
-                            IrCmpOp::GtEq => FloatCC::GreaterThanOrEqual,
-                        };
+                        let cc = float_cc(*op);
                         self.builder.ins().fcmp(cc, a, b)
                     }
                     IrCmpDomain::Str => {
-                        return Err(vec![codegen_err("cmp.str inesperado en Fase 7")]);
+                        let fref = self.rt_ref_map[&RuntimeSymbol::StrCmp];
+                        let call = self.builder.ins().call(fref, &[a, b]);
+                        let ord = self.builder.inst_results(call)[0];
+                        let cc = int_cc(*op);
+                        self.builder.ins().icmp_imm(cc, ord, 0)
                     }
                 };
+                temps.insert(*dst, val);
+            }
+
+            InstKind::MakeList {
+                dst,
+                elem_ty,
+                elements,
+            } => {
+                let len_val = self
+                    .builder
+                    .ins()
+                    .iconst(types::I64, i64::try_from(elements.len()).unwrap_or(0));
+                let new_ref = self.rt_ref_map[&RuntimeSymbol::ListNew];
+                let call = self.builder.ins().call(new_ref, &[len_val, s_start, s_end]);
+                let list_handle = self.builder.inst_results(call)[0];
+
+                let set_ref = self.rt_ref_map[&RuntimeSymbol::ListSet];
+                for (idx, elem_tmp) in elements.iter().enumerate() {
+                    let idx_val = self
+                        .builder
+                        .ins()
+                        .iconst(types::I64, i64::try_from(idx).unwrap_or(0));
+                    let bits = self.pack_to_u64_bits(temps[elem_tmp], elem_ty);
+                    let (es, ee) = self.span_bounds_vals(span);
+                    self.builder
+                        .ins()
+                        .call(set_ref, &[list_handle, idx_val, bits, es, ee]);
+                }
+                temps.insert(*dst, list_handle);
+            }
+
+            InstKind::MakeTuple {
+                dst,
+                elem_tys,
+                elements,
+            } => {
+                let tup_handle = if elements.is_empty() {
+                    self.builder.ins().iconst(types::I64, 0)
+                } else {
+                    let len_val = self
+                        .builder
+                        .ins()
+                        .iconst(types::I64, i64::try_from(elements.len()).unwrap_or(0));
+                    let new_ref = self.rt_ref_map[&RuntimeSymbol::TupleNew];
+                    let call = self.builder.ins().call(new_ref, &[len_val, s_start, s_end]);
+                    let handle = self.builder.inst_results(call)[0];
+
+                    let init_ref = self.rt_ref_map[&RuntimeSymbol::TupleInitSet];
+                    for (idx, (elem_tmp, ety)) in elements.iter().zip(elem_tys.iter()).enumerate() {
+                        let idx_val = self
+                            .builder
+                            .ins()
+                            .iconst(types::I64, i64::try_from(idx).unwrap_or(0));
+                        let bits = self.pack_to_u64_bits(temps[elem_tmp], ety);
+                        self.builder.ins().call(init_ref, &[handle, idx_val, bits]);
+                    }
+                    handle
+                };
+                temps.insert(*dst, tup_handle);
+            }
+
+            InstKind::MakeRange {
+                dst,
+                start,
+                stop,
+                step,
+            } => {
+                let fref = self.rt_ref_map[&RuntimeSymbol::RangeNew];
+                let call = self.builder.ins().call(
+                    fref,
+                    &[temps[start], temps[stop], temps[step], s_start, s_end],
+                );
+                let handle = self.builder.inst_results(call)[0];
+                temps.insert(*dst, handle);
+            }
+
+            InstKind::RangeLen { dst, range } => {
+                let fref = self.rt_ref_map[&RuntimeSymbol::RangeLen];
+                let call = self.builder.ins().call(fref, &[temps[range]]);
+                temps.insert(*dst, self.builder.inst_results(call)[0]);
+            }
+
+            InstKind::RangeGet { dst, range, index } => {
+                let fref = self.rt_ref_map[&RuntimeSymbol::RangeGet];
+                let call = self.builder.ins().call(fref, &[temps[range], temps[index]]);
+                temps.insert(*dst, self.builder.inst_results(call)[0]);
+            }
+
+            InstKind::ListGet { dst, list, index } => {
+                let fref = self.rt_ref_map[&RuntimeSymbol::ListGet];
+                let call = self
+                    .builder
+                    .ins()
+                    .call(fref, &[temps[list], temps[index], s_start, s_end]);
+                let bits = self.builder.inst_results(call)[0];
+                let dst_ty = self.func.temps[dst.0 as usize].clone();
+                let val = self.unpack_from_u64_bits(bits, &dst_ty);
+                temps.insert(*dst, val);
+            }
+
+            InstKind::ListSet { list, index, value } => {
+                let val_ty = self.func.temps[value.0 as usize].clone();
+                let bits = self.pack_to_u64_bits(temps[value], &val_ty);
+                let fref = self.rt_ref_map[&RuntimeSymbol::ListSet];
+                self.builder
+                    .ins()
+                    .call(fref, &[temps[list], temps[index], bits, s_start, s_end]);
+            }
+
+            InstKind::TupleGet { dst, tuple, index } => {
+                let idx_val = self
+                    .builder
+                    .ins()
+                    .iconst(types::I64, i64::try_from(*index).unwrap_or(0));
+                let fref = self.rt_ref_map[&RuntimeSymbol::TupleGet];
+                let call = self.builder.ins().call(fref, &[temps[tuple], idx_val]);
+                let bits = self.builder.inst_results(call)[0];
+                let dst_ty = self.func.temps[dst.0 as usize].clone();
+                let val = self.unpack_from_u64_bits(bits, &dst_ty);
                 temps.insert(*dst, val);
             }
 
@@ -527,56 +783,106 @@ impl BlockTranslator<'_, '_> {
                 temps.insert(*dst, ret_val);
             }
 
-            InstKind::CallBuiltin { dst, builtin, args } => match builtin {
-                IrBuiltin::PrintInt => {
-                    let fref = self.rt_ref_map[&RuntimeSymbol::PrintInt];
-                    self.builder.ins().call(fref, &[temps[&args[0]]]);
-                    let unit = self.builder.ins().iconst(types::I8, 0);
-                    temps.insert(*dst, unit);
-                }
-                IrBuiltin::PrintFloat => {
-                    let fref = self.rt_ref_map[&RuntimeSymbol::PrintFloat];
-                    self.builder.ins().call(fref, &[temps[&args[0]]]);
-                    let unit = self.builder.ins().iconst(types::I8, 0);
-                    temps.insert(*dst, unit);
-                }
-                IrBuiltin::PrintBool => {
-                    let fref = self.rt_ref_map[&RuntimeSymbol::PrintBool];
-                    self.builder.ins().call(fref, &[temps[&args[0]]]);
-                    let unit = self.builder.ins().iconst(types::I8, 0);
-                    temps.insert(*dst, unit);
-                }
-                IrBuiltin::FloatFromInt => {
-                    let fval = self
+            InstKind::CallBuiltin { dst, builtin, args } => {
+                let val = match builtin {
+                    IrBuiltin::PrintInt => {
+                        let fref = self.rt_ref_map[&RuntimeSymbol::PrintInt];
+                        self.builder.ins().call(fref, &[temps[&args[0]]]);
+                        self.builder.ins().iconst(types::I8, 0)
+                    }
+                    IrBuiltin::PrintFloat => {
+                        let fref = self.rt_ref_map[&RuntimeSymbol::PrintFloat];
+                        self.builder.ins().call(fref, &[temps[&args[0]]]);
+                        self.builder.ins().iconst(types::I8, 0)
+                    }
+                    IrBuiltin::PrintBool => {
+                        let fref = self.rt_ref_map[&RuntimeSymbol::PrintBool];
+                        self.builder.ins().call(fref, &[temps[&args[0]]]);
+                        self.builder.ins().iconst(types::I8, 0)
+                    }
+                    IrBuiltin::PrintStr => {
+                        let fref = self.rt_ref_map[&RuntimeSymbol::PrintStr];
+                        self.builder.ins().call(fref, &[temps[&args[0]]]);
+                        self.builder.ins().iconst(types::I8, 0)
+                    }
+                    IrBuiltin::LenStr => {
+                        let fref = self.rt_ref_map[&RuntimeSymbol::StrLenChars];
+                        let call = self.builder.ins().call(fref, &[temps[&args[0]]]);
+                        self.builder.inst_results(call)[0]
+                    }
+                    IrBuiltin::LenList => {
+                        let fref = self.rt_ref_map[&RuntimeSymbol::ListLen];
+                        let call = self.builder.ins().call(fref, &[temps[&args[0]]]);
+                        self.builder.inst_results(call)[0]
+                    }
+                    IrBuiltin::LenTuple => {
+                        let fref = self.rt_ref_map[&RuntimeSymbol::TupleLen];
+                        let call = self.builder.ins().call(fref, &[temps[&args[0]]]);
+                        self.builder.inst_results(call)[0]
+                    }
+                    IrBuiltin::FloatFromInt => self
                         .builder
                         .ins()
-                        .fcvt_from_sint(types::F64, temps[&args[0]]);
-                    temps.insert(*dst, fval);
-                }
-                IrBuiltin::IntFromFloat => {
-                    let ival = self.emit_checked_int_from_float(temps[&args[0]], span);
-                    temps.insert(*dst, ival);
-                }
-                _ => {
-                    return Err(vec![codegen_err(
-                        "builtin no primitivo inesperado en Fase 7",
-                    )]);
-                }
-            },
-
-            _ => {
-                return Err(vec![codegen_err(
-                    "instrucción de colección inesperada en Fase 7",
-                )]);
+                        .fcvt_from_sint(types::F64, temps[&args[0]]),
+                    IrBuiltin::IntFromFloat => {
+                        self.emit_checked_int_from_float(temps[&args[0]], span)
+                    }
+                    IrBuiltin::StrFromInt => {
+                        let fref = self.rt_ref_map[&RuntimeSymbol::StrFromInt];
+                        let call = self
+                            .builder
+                            .ins()
+                            .call(fref, &[temps[&args[0]], s_start, s_end]);
+                        self.builder.inst_results(call)[0]
+                    }
+                    IrBuiltin::StrFromFloat => {
+                        let fref = self.rt_ref_map[&RuntimeSymbol::StrFromFloat];
+                        let call = self
+                            .builder
+                            .ins()
+                            .call(fref, &[temps[&args[0]], s_start, s_end]);
+                        self.builder.inst_results(call)[0]
+                    }
+                    IrBuiltin::StrFromBool => {
+                        let fref = self.rt_ref_map[&RuntimeSymbol::StrFromBool];
+                        let call = self
+                            .builder
+                            .ins()
+                            .call(fref, &[temps[&args[0]], s_start, s_end]);
+                        self.builder.inst_results(call)[0]
+                    }
+                    IrBuiltin::Input => {
+                        let fref = self.rt_ref_map[&RuntimeSymbol::Input];
+                        let call = self.builder.ins().call(fref, &[s_start, s_end]);
+                        self.builder.inst_results(call)[0]
+                    }
+                };
+                temps.insert(*dst, val);
             }
         }
+    }
 
-        Ok(())
+    fn pack_to_u64_bits(&mut self, val: Value, ty: &IrType) -> Value {
+        match ty {
+            IrType::Int | IrType::Str | IrType::List(_) | IrType::Tuple(_) | IrType::Range => val,
+            IrType::Float => self.builder.ins().bitcast(types::I64, MemFlags::new(), val),
+            IrType::Bool | IrType::Unit => self.builder.ins().uextend(types::I64, val),
+        }
+    }
+
+    fn unpack_from_u64_bits(&mut self, bits: Value, ty: &IrType) -> Value {
+        match ty {
+            IrType::Int | IrType::Str | IrType::List(_) | IrType::Tuple(_) | IrType::Range => bits,
+            IrType::Float => self
+                .builder
+                .ins()
+                .bitcast(types::F64, MemFlags::new(), bits),
+            IrType::Bool | IrType::Unit => self.builder.ins().ireduce(types::I8, bits),
+        }
     }
 
     fn emit_checked_add_int(&mut self, a: Value, b: Value, span: Span) -> Value {
         let res = self.builder.ins().iadd(a, b);
-        // Signed addition overflows iff `((a ^ res) & (b ^ res)) < 0`.
         let ax = self.builder.ins().bxor(a, res);
         let bx = self.builder.ins().bxor(b, res);
         let both = self.builder.ins().band(ax, bx);
@@ -587,7 +893,6 @@ impl BlockTranslator<'_, '_> {
 
     fn emit_checked_sub_int(&mut self, a: Value, b: Value, span: Span) -> Value {
         let res = self.builder.ins().isub(a, b);
-        // Signed subtraction overflows iff `((a ^ b) & (a ^ res)) < 0`.
         let ab = self.builder.ins().bxor(a, b);
         let ar = self.builder.ins().bxor(a, res);
         let mask = self.builder.ins().band(ab, ar);
@@ -659,8 +964,6 @@ impl BlockTranslator<'_, '_> {
     }
 
     fn emit_checked_int_from_float(&mut self, x: Value, span: Span) -> Value {
-        // Exact IEEE-754 bounds for finite values whose truncation fits in `i64`:
-        // `-2^63 <= x < 2^63` (rejects NaN, +/-inf, and out-of-range magnitudes).
         let min_bound = self.builder.ins().f64const(-9_223_372_036_854_775_808.0);
         let max_bound = self.builder.ins().f64const(9_223_372_036_854_775_808.0);
         let ge_min = self
@@ -685,25 +988,42 @@ impl BlockTranslator<'_, '_> {
         self.builder.ins().brif(cond, trap_bb, &[], cont_bb, &[]);
 
         self.builder.switch_to_block(trap_bb);
-        let (line, col) = self.span_line_col(span);
-        let line_val = self.builder.ins().iconst(types::I32, i64::from(line));
-        let col_val = self.builder.ins().iconst(types::I32, i64::from(col));
+        let (s_start, s_end) = self.span_bounds_vals(span);
         let fref = self.rt_ref_map[&rt_trap];
-        self.builder.ins().call(fref, &[line_val, col_val]);
+        self.builder.ins().call(fref, &[s_start, s_end]);
         self.builder.ins().trap(TrapCode::unwrap_user(1));
 
         self.builder.switch_to_block(cont_bb);
     }
 
-    fn span_line_col(&self, span: Span) -> (u32, u32) {
-        if let Some(src) = self.source
-            && let Some(pos) = src.line_col(span.start())
-        {
-            let l = u32::try_from(pos.display_line()).unwrap_or(0);
-            let c = u32::try_from(pos.display_column()).unwrap_or(0);
-            return (l, c);
-        }
-        (0, 0)
+    fn span_bounds_vals(&mut self, span: Span) -> (Value, Value) {
+        let start = i64::from(u32::try_from(span.start()).unwrap_or(0));
+        let end = i64::from(u32::try_from(span.end()).unwrap_or(0));
+        let s_val = self.builder.ins().iconst(types::I32, start);
+        let e_val = self.builder.ins().iconst(types::I32, end);
+        (s_val, e_val)
+    }
+}
+
+const fn int_cc(op: IrCmpOp) -> IntCC {
+    match op {
+        IrCmpOp::Eq => IntCC::Equal,
+        IrCmpOp::NotEq => IntCC::NotEqual,
+        IrCmpOp::Lt => IntCC::SignedLessThan,
+        IrCmpOp::LtEq => IntCC::SignedLessThanOrEqual,
+        IrCmpOp::Gt => IntCC::SignedGreaterThan,
+        IrCmpOp::GtEq => IntCC::SignedGreaterThanOrEqual,
+    }
+}
+
+const fn float_cc(op: IrCmpOp) -> FloatCC {
+    match op {
+        IrCmpOp::Eq => FloatCC::Equal,
+        IrCmpOp::NotEq => FloatCC::NotEqual,
+        IrCmpOp::Lt => FloatCC::LessThan,
+        IrCmpOp::LtEq => FloatCC::LessThanOrEqual,
+        IrCmpOp::Gt => FloatCC::GreaterThan,
+        IrCmpOp::GtEq => FloatCC::GreaterThanOrEqual,
     }
 }
 

@@ -1,10 +1,8 @@
 # Compatibilidad con Python
 
-**Estado:** el análisis léxico, sintáctico, de tipos y la IR (Fases 3-6) están
-implementados para todo el lenguaje 0.1, y el backend Cranelift (Fase 7) ya
-genera archivos objeto `.o` nativos verificados en CPU para todas las
-construcciones numéricas, booleanas y de flujo de control; el runtime de arena
-para cadenas/colecciones y el enlazado autónomo llegan en la Fase 8.
+**Estado:** todas las construcciones especificadas de Pyzen 0.1 están
+**implementadas de extremo a extremo** (Fases 3 a 8) y probadas compilando y
+ejecutando binarios nativos autónomos en Linux `x86-64`.
 
 ## 1. Objetivo de compatibilidad
 
@@ -29,41 +27,40 @@ Pyzen es un lenguaje nuevo, no un modo de Python.
 | **Excluido** | No se admite en 0.1 |
 | **Diferente** | Se admite con semántica distinta de Python |
 
-En esta entrega, todas las construcciones especificadas de 0.1 cuentan con
-**verificación estática completa en el frontend** (`Frontend (Fases 3-5)`). Se
-marcarán como **Implementado** de extremo a extremo cuando generen y ejecuten
-código nativo en las Fases 7-8.
+En esta entrega (Fase 8), **el 100 % de las construcciones especificadas de
+Pyzen 0.1 están implementadas y verificadas en ejecución nativa autónoma**
+(`crates/pyzen-codegen/tests/native_execution.rs`).
 
 ## 3. Construcciones admitidas
 
 | Construcción | Estado | Implementado |
 | --- | --- | --- |
-| Literales enteros decimales/hex/oct/bin | Especificado | Nativo `.o` (Fase 7) |
-| Literales flotantes | Especificado | Nativo `.o` (Fase 7) |
-| Booleanos `True`/`False` | Especificado | Nativo `.o` (Fase 7) |
-| Cadenas de una línea | Especificado | Frontend + IR (Fases 3-6) |
-| `None` | Especificado | Nativo `.o` (Fase 7) |
-| Variables con anotación | Especificado | Nativo `.o` (primitivos, Fase 7) |
-| Variables con tipo inferido en la primera asignación | Especificado | Nativo `.o` (primitivos, Fase 7) |
-| Asignación y reasignación con tipo fijo | Especificado | Nativo `.o` (primitivos, Fase 7) |
-| Operadores `+ - * / // %` | Especificado | Nativo `.o` (numéricos, Fase 7) |
-| Comparaciones `== != < <= > >=` | Especificado | Nativo `.o` (primitivos, Fase 7) |
-| Operadores `and`, `or`, `not` | Especificado | Nativo `.o` (Fase 7) |
-| `if` / `elif` / `else` | Especificado | Nativo `.o` (Fase 7) |
-| `while` | Especificado | Nativo `.o` (Fase 7) |
-| `for` sobre `range`, listas y tuplas homogéneas | Especificado | Frontend + IR (Fases 3-6) |
-| `break`, `continue`, `pass` | Especificado | Nativo `.o` (Fase 7) |
-| Funciones con parámetros y retorno tipados | Especificado | Nativo `.o` (primitivos, Fase 7) |
-| Lectura segura de variables globales en funciones | Especificado | Nativo `.o` (primitivos, Fase 7) |
-| Recursión | Especificado | Nativo `.o` (Fase 7) |
-| Referencias hacia adelante entre funciones | Especificado | Nativo `.o` (Fase 7) |
-| Listas homogéneas mutables por índice (`xs[i] = v`) | Especificado | Frontend + IR (Fases 3-6) |
-| Tuplas heterogéneas inmutables | Especificado | Frontend + IR (Fases 3-6) |
-| Cadenas inmutables | Especificado | Frontend + IR (Fases 3-6) |
-| `print`, `len`, `range`, `int`, `float`, `str`, `input` | Especificado | `print`/`int`/`float` en `.o` (Fase 7); resto en IR (Fase 6) |
-| Comentarios de línea | Especificado | Nativo `.o` (Fase 7) |
-| Indentación con espacios o tabuladores | Especificado | Nativo `.o` (Fase 7) |
-| Continuación implícita dentro de corchetes | Especificado | Nativo `.o` (Fase 7) |
+| Literales enteros decimales/hex/oct/bin | Especificado | Sí (Ejecutable nativo) |
+| Literales flotantes | Especificado | Sí (Ejecutable nativo) |
+| Booleanos `True`/`False` | Especificado | Sí (Ejecutable nativo) |
+| Cadenas de una línea | Especificado | Sí (Ejecutable nativo) |
+| `None` | Especificado | Sí (Ejecutable nativo) |
+| Variables con anotación | Especificado | Sí (Ejecutable nativo) |
+| Variables con tipo inferido en la primera asignación | Especificado | Sí (Ejecutable nativo) |
+| Asignación y reasignación con tipo fijo | Especificado | Sí (Ejecutable nativo) |
+| Operadores `+ - * / // %` | Especificado | Sí (Ejecutable nativo) |
+| Comparaciones `== != < <= > >=` | Especificado | Sí (Ejecutable nativo) |
+| Operadores `and`, `or`, `not` | Especificado | Sí (Ejecutable nativo) |
+| `if` / `elif` / `else` | Especificado | Sí (Ejecutable nativo) |
+| `while` | Especificado | Sí (Ejecutable nativo) |
+| `for` sobre `range`, listas y tuplas homogéneas | Especificado | Sí (Ejecutable nativo) |
+| `break`, `continue`, `pass` | Especificado | Sí (Ejecutable nativo) |
+| Funciones con parámetros y retorno tipados | Especificado | Sí (Ejecutable nativo) |
+| Lectura segura de variables globales en funciones | Especificado | Sí (Ejecutable nativo) |
+| Recursión | Especificado | Sí (Ejecutable nativo) |
+| Referencias hacia adelante entre funciones | Especificado | Sí (Ejecutable nativo) |
+| Listas homogéneas mutables por índice (`xs[i] = v`) | Especificado | Sí (Ejecutable nativo) |
+| Tuplas heterogéneas inmutables | Especificado | Sí (Ejecutable nativo) |
+| Cadenas inmutables | Especificado | Sí (Ejecutable nativo) |
+| `print`, `len`, `range`, `int`, `float`, `str`, `input` | Especificado | Sí (Ejecutable nativo) |
+| Comentarios de línea | Especificado | Sí (Ejecutable nativo) |
+| Indentación con espacios o tabuladores | Especificado | Sí (Ejecutable nativo) |
+| Continuación implícita dentro de corchetes | Especificado | Sí (Ejecutable nativo) |
 
 ## 4. Diferencias intencionales
 

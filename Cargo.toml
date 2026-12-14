@@ -8,6 +8,7 @@ members = [
     "crates/pyzen-parser",
     "crates/pyzen-sema",
     "crates/pyzen-ir",
+    "crates/pyzen-runtime",
     "crates/pyzen-codegen",
 ]
 
@@ -27,6 +28,7 @@ pyzen-ast = { path = "crates/pyzen-ast" }
 pyzen-parser = { path = "crates/pyzen-parser" }
 pyzen-sema = { path = "crates/pyzen-sema" }
 pyzen-ir = { path = "crates/pyzen-ir" }
+pyzen-runtime = { path = "crates/pyzen-runtime" }
 pyzen-codegen = { path = "crates/pyzen-codegen" }
 cranelift-codegen = "0.121.2"
 cranelift-frontend = "0.121.2"
