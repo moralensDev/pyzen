@@ -1,8 +1,8 @@
 # Compatibilidad con Python
 
-**Estado:** todas las construcciones especificadas de Pyzen 0.1 están
-**implementadas de extremo a extremo** (Fases 3 a 8) y probadas compilando y
-ejecutando binarios nativos autónomos en Linux `x86-64`.
+**Estado:** todas las construcciones especificadas de Pyzen 0.1 y su biblioteca
+estándar nativa (Fases 3 a 11) están **implementadas de extremo a extremo** y
+probadas compilando y ejecutando binarios nativos autónomos en Linux `x86-64`.
 
 ## 1. Objetivo de compatibilidad
 
@@ -57,7 +57,8 @@ Pyzen 0.1 están implementadas y verificadas en ejecución nativa autónoma**
 | Listas homogéneas mutables por índice (`xs[i] = v`) | Especificado | Sí (Ejecutable nativo) |
 | Tuplas heterogéneas inmutables | Especificado | Sí (Ejecutable nativo) |
 | Cadenas inmutables | Especificado | Sí (Ejecutable nativo) |
-| `print`, `len`, `range`, `int`, `float`, `str`, `input` | Especificado | Sí (Ejecutable nativo) |
+| `print`, `eprint`, `len`, `range`, `int`, `float`, `str`, `input` | Especificado | Sí (Ejecutable nativo) |
+| Biblioteca estándar Fase 11 (`parse_*`, `ord`/`chr`, `str_*`, `list_*`, `tuple_to_list`, `abs`/`min`/`max`/`sum`/`pow_*`/`sqrt`/`floor`/`ceil`/`round`/`clamp_*`, `assert_true`/`panic`, `*_file`) | Especificado | Sí (Ejecutable nativo, ver [stdlib.md](stdlib.md)) |
 | Comentarios de línea | Especificado | Sí (Ejecutable nativo) |
 | Indentación con espacios o tabuladores | Especificado | Sí (Ejecutable nativo) |
 | Continuación implícita dentro de corchetes | Especificado | Sí (Ejecutable nativo) |
@@ -77,7 +78,7 @@ Pyzen 0.1 están implementadas y verificadas en ejecución nativa autónoma**
 | División `//` | Hacia abajo | Igual | Compatibilidad |
 | Resto `%` | Signo del divisor | Igual | Compatibilidad |
 | `None` | `NoneType` | Tipo `None` sin opcionales | Simplificación |
-| Listas | Mutables y redimensionables | Mutables por índice (longitud fija en 0.1) | Arena sin realojamiento |
+| Listas | Mutables y redimensionables | Mutables por índice (`xs[i] = v`) y redimensionables con `list_push` / `list_pop` | Funciones tipadas en 0.1 (métodos en Fase 13) |
 | Funciones | Objetos de primera clase | No son valores | Backend inicial |
 | Funciones anidadas | Permitidas | No permitidas | Sin cierres |
 | Variables globales en funciones | Visibles (lectura sin `global`) | Lectura permitida; escritura crea local | Igual que Python sin `global`, verificando asignación definida |
@@ -136,15 +137,20 @@ No se admiten, aunque existen en Python:
 
 ### 5.2. Biblioteca estándar
 
-No hay biblioteca estándar en 0.1 salvo los builtins listados. En particular:
+La Fase 11 incorpora una biblioteca estándar tipada nativa documentada en
+[stdlib.md](stdlib.md) (`eprint`, `parse_int`, `parse_float`, `ord`, `chr`,
+`str_*`, `list_*`, `tuple_to_list`, `abs`, `min`, `max`, `sum`, `pow_*`, `sqrt`,
+`floor`, `ceil`, `round`, `clamp_*`, `assert_true`, `panic`, `read_file`,
+`write_file`, `append_file`, `file_exists`). Todavía no existen en 0.1:
 
-- No hay `math`, `os`, `sys`, `io`, `collections`, `datetime`, `json`, `re`.
-- No hay `open`.
-- No hay `abs`, `min`, `max`, `sum`, `sorted`, `enumerate`, `zip`, `map`,
-  `filter`.
-- No hay `Exception` ni jerarquía de errores.
-- No hay `__name__`, `__file__` ni `__main__`.
-- No hay conversión `bool(x)`; el nombre se reconoce para producir `E0307`.
+- Módulos importables de Python (`import math`, `os`, `sys`, `datetime`, `json`,
+  `re` — el sistema de módulos propios llega en la Fase 12).
+- Funciones de orden superior o iteradores perezosos (`sorted`, `enumerate`,
+  `zip`, `map`, `filter`).
+- `Exception` ni jerarquía de excepciones capturables (`try`/`except`).
+- `__name__`, `__file__` ni `__main__`.
+- Conversión `bool(x)` ni `int("12")` / `float("1.0")` (se usan comparaciones
+  explícitas y `parse_int` / `parse_float`; `bool(...)` produce `E0307`).
 
 ## 6. Diferencias de ejecución
 

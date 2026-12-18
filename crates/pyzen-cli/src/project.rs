@@ -415,9 +415,7 @@ pub fn scaffold_new_project(project_dir: &Path) -> Result<String, Diagnostic> {
         "    return a + b\n",
         "\n",
         "resultado: int = sumar(20, 22)\n",
-        "if resultado != 42:\n",
-        "    # Provoca un fallo de ejecución verificable si la invariante no se cumple.\n",
-        "    fallo: int = 1 // 0\n",
+        "assert_true(resultado == 42, \"sumar(20, 22) debe ser 42\")\n",
         "print(\"smoke_test ok\")\n",
     );
 

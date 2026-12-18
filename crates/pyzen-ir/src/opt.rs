@@ -392,9 +392,10 @@ fn optimize_block_expressions(
             }
 
             InstKind::CallBuiltin { dst, builtin, args } => {
-                if let Some(arg0) = args.first()
-                    && let Some(c0) = temp_consts.get(arg0)
-                    && let Some(folded) = eval_const_builtin(*builtin, c0)
+                let const_args: Option<Vec<&ConstValue>> =
+                    args.iter().map(|a| temp_consts.get(a)).collect();
+                if let Some(ref cargs) = const_args
+                    && let Some(folded) = eval_const_builtin(*builtin, cargs)
                 {
                     temp_consts.insert(*dst, folded.clone());
                     stats.constants_folded += 1;
@@ -408,6 +409,8 @@ fn optimize_block_expressions(
                     continue;
                 }
 
+                // Note: `LenList` is intentionally excluded from CSE because `list_push` / `list_pop`
+                // can mutate a list's length within the same basic block!
                 let cse_key = match (builtin, args.first()) {
                     (IrBuiltin::FloatFromInt, Some(&a)) => Some(CseKey::FloatFromInt(a)),
                     (IrBuiltin::LenStr, Some(&a)) => Some(CseKey::LenStr(a)),
@@ -607,10 +610,10 @@ fn eval_const_cmp(
     }
 }
 
-fn eval_const_builtin(builtin: IrBuiltin, arg0: &ConstValue) -> Option<ConstValue> {
-    match (builtin, arg0) {
-        (IrBuiltin::FloatFromInt, ConstValue::Int(v)) => Some(ConstValue::Float(*v as f64)),
-        (IrBuiltin::IntFromFloat, ConstValue::Float(v)) => {
+fn eval_const_builtin(builtin: IrBuiltin, args: &[&ConstValue]) -> Option<ConstValue> {
+    match (builtin, args) {
+        (IrBuiltin::FloatFromInt, [ConstValue::Int(v)]) => Some(ConstValue::Float(*v as f64)),
+        (IrBuiltin::IntFromFloat, [ConstValue::Float(v)]) => {
             if *v >= -9_223_372_036_854_775_808.0 && *v < 9_223_372_036_854_775_808.0 {
                 #[allow(clippy::cast_possible_truncation)]
                 Some(ConstValue::Int(*v as i64))
@@ -618,13 +621,33 @@ fn eval_const_builtin(builtin: IrBuiltin, arg0: &ConstValue) -> Option<ConstValu
                 None
             }
         }
-        (IrBuiltin::LenStr, ConstValue::Str(s)) => {
+        (IrBuiltin::LenStr, [ConstValue::Str(s)]) => {
             i64::try_from(s.chars().count()).ok().map(ConstValue::Int)
         }
-        (IrBuiltin::StrFromInt, ConstValue::Int(v)) => Some(ConstValue::Str(v.to_string())),
-        (IrBuiltin::StrFromBool, ConstValue::Bool(b)) => Some(ConstValue::Str(
+        (IrBuiltin::StrFromInt, [ConstValue::Int(v)]) => Some(ConstValue::Str(v.to_string())),
+        (IrBuiltin::StrFromBool, [ConstValue::Bool(b)]) => Some(ConstValue::Str(
             if *b { "True" } else { "False" }.to_owned(),
         )),
+        (IrBuiltin::AbsInt, [ConstValue::Int(v)]) => v.checked_abs().map(ConstValue::Int),
+        (IrBuiltin::AbsFloat, [ConstValue::Float(v)]) => Some(ConstValue::Float(v.abs())),
+        (IrBuiltin::MinInt, [ConstValue::Int(a), ConstValue::Int(b)]) => {
+            Some(ConstValue::Int((*a).min(*b)))
+        }
+        (IrBuiltin::MaxInt, [ConstValue::Int(a), ConstValue::Int(b)]) => {
+            Some(ConstValue::Int((*a).max(*b)))
+        }
+        (IrBuiltin::StrTrim, [ConstValue::Str(s)]) => Some(ConstValue::Str(s.trim().to_owned())),
+        (IrBuiltin::StrUpper, [ConstValue::Str(s)]) => Some(ConstValue::Str(s.to_uppercase())),
+        (IrBuiltin::StrLower, [ConstValue::Str(s)]) => Some(ConstValue::Str(s.to_lowercase())),
+        (IrBuiltin::StrStartsWith, [ConstValue::Str(s), ConstValue::Str(p)]) => {
+            Some(ConstValue::Bool(s.starts_with(p.as_str())))
+        }
+        (IrBuiltin::StrEndsWith, [ConstValue::Str(s), ConstValue::Str(p)]) => {
+            Some(ConstValue::Bool(s.ends_with(p.as_str())))
+        }
+        (IrBuiltin::StrContains, [ConstValue::Str(s), ConstValue::Str(p)]) => {
+            Some(ConstValue::Bool(s.contains(p.as_str())))
+        }
         _ => None,
     }
 }
@@ -1047,7 +1070,20 @@ const fn pure_non_trapping_dst(kind: &InstKind) -> Option<TempId> {
         InstKind::CallBuiltin {
             dst,
             builtin:
-                IrBuiltin::FloatFromInt | IrBuiltin::LenStr | IrBuiltin::LenList | IrBuiltin::LenTuple,
+                IrBuiltin::FloatFromInt
+                | IrBuiltin::LenStr
+                | IrBuiltin::LenList
+                | IrBuiltin::LenTuple
+                | IrBuiltin::AbsFloat
+                | IrBuiltin::MinInt
+                | IrBuiltin::MinFloat
+                | IrBuiltin::MaxInt
+                | IrBuiltin::MaxFloat
+                | IrBuiltin::PowFloat
+                | IrBuiltin::StrStartsWith
+                | IrBuiltin::StrEndsWith
+                | IrBuiltin::StrContains
+                | IrBuiltin::StrFind,
             ..
         } => Some(*dst),
 

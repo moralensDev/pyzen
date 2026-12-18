@@ -34,7 +34,7 @@ Pyzen explicitly documents itself as a **statically typed subset of Python synta
 
 Pyzen enforces a strict engineering rule ([GOVERNANCE.md](../GOVERNANCE.md)): **no empty crates, no `todo!()` stubs, and no feature claims without end-to-end automated tests.**
 
-### Implemented and Verified Today (Phases 0 through 10 — Milestone D Complete: Full Optimizing AOT Compiler & `pyzen` CLI)
+### Implemented and Verified Today (Phases 0 through 11 — Optimizing AOT Compiler, `pyzen` CLI & Native Standard Library)
 
 | Crate | Phase | Responsibility | External Dependencies |
 | --- | --- | --- | --- |
@@ -46,12 +46,12 @@ Pyzen enforces a strict engineering rule ([GOVERNANCE.md](../GOVERNANCE.md)): **
 | `pyzen-sema` | Phase 5 | Static type system, forward function references, safe module-global reads with transitive call-graph definite-assignment verification (`E2003`), bidirectional `[]` inference, conservative return-path analysis (`E2007`) | `0` |
 | `pyzen-ir` | Phases 6 & 9 | Monomorphic basic-block CFG IR, lowering of short-circuit `and`/`or` and `while`/`for` loops, conservative IR optimizer (`OptLevel::None` / `OptLevel::Speed`: trap-aware constant folding, propagation, algebraic identities, local CSE, branch/block simplification, pure DCE), deterministic printer, and IR verifier (`E4001`–`E4003`) | `0` |
 | `pyzen-codegen` | Phases 7–9 | Cranelift (`0.121.2`) native machine-code backend (`#![forbid(unsafe_code)]`) with configurable `O0`/`O1` codegen emitting `.o` object files for the entire Pyzen `0.1` language and linking standalone native executables (`E5001`–`E5003`) | `cranelift-*`, `target-lexicon` |
-| `pyzen-runtime` | Phase 8 | Static native runtime (`libpyzen_runtime.a`): safe 64-bit handle arena (`E6004` OOM checks), UTF-8 strings, mutable lists (`E6003` bounds checks), tuples, `range`, `print`/`input` (`E6005`), and embedded-source diagnostic rendering (`E6001`–`E6005`) | `0` |
+| `pyzen-runtime` | Phases 8 & 11 | Static native runtime (`libpyzen_runtime.a`): safe 64-bit handle arena (`E6004` OOM checks), full typed standard library (UTF-8 strings, dynamic lists, tuples, `range`, math, `parse_int`/`parse_float` `E6007`, `assert_true`/`panic` `E6006`, console & file I/O `E6005`), and embedded-source diagnostic rendering (`E6001`–`E6007`) | `0` |
 | `pyzen-cli` | Phase 10 | User-facing `pyzen` terminal CLI (`--version`, `check`, `build`, `run`, `new`, `test`, `clean`, `doctor`), `pyzen.toml` project scaffolding, `-O0`/`-O1`, `--emit-ir`, `--emit-obj`, and text/ANSI/JSON diagnostic output (`0`/`1`/`2` exit codes) | `0` |
 
 ### Next Phases in Strict Order (Milestone E — Product)
 
-- **Phases 11–18:** Expanded typed standard library (Phase 11), multi-file modules & imports (Phase 12), classes & OOP (Phase 13), fuzzing & stability suite (Phase 14), VS Code / LSP & PyCharm integrations (Phases 15–16), cross-platform packaging & final docs (Phases 17–18).
+- **Phases 12–18:** Multi-file modules & imports (Phase 12), classes & OOP (Phase 13), fuzzing & stability suite (Phase 14), VS Code / LSP & PyCharm integrations (Phases 15–16), cross-platform packaging & final docs (Phases 17–18).
 
 ---
 

@@ -204,6 +204,98 @@ impl RuntimeState {
         Ok(())
     }
 
+    /// Allocates a mutable list initialized from an existing vector of 64-bit slots (`None` on OOM).
+    pub fn alloc_list_from_vec(&mut self, slots: Vec<u64>) -> Option<u64> {
+        self.lists.try_reserve(1).ok()?;
+        let handle = u64::try_from(self.lists.len()).ok()?;
+        self.lists.push(slots);
+        Some(handle)
+    }
+
+    /// Returns a cloned snapshot of all 64-bit element slots in `list` handle.
+    #[must_use]
+    pub fn list_slots_clone(&self, handle: u64) -> Vec<u64> {
+        usize::try_from(handle)
+            .ok()
+            .and_then(|idx| self.lists.get(idx))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Appends `bits` to the end of `list` in place (`None` on OOM or sentinel handle `0`).
+    pub fn list_push(&mut self, handle: u64, bits: u64) -> Option<()> {
+        if handle == 0 {
+            return None;
+        }
+        let list_idx = usize::try_from(handle).ok()?;
+        let slots = self.lists.get_mut(list_idx)?;
+        slots.try_reserve(1).ok()?;
+        slots.push(bits);
+        Some(())
+    }
+
+    /// Removes and returns the last element of `list` ([`IndexBoundsError`] if empty).
+    pub fn list_pop(&mut self, handle: u64) -> Result<u64, IndexBoundsError> {
+        if handle == 0 {
+            return Err(IndexBoundsError);
+        }
+        let list_idx = usize::try_from(handle).map_err(|_| IndexBoundsError)?;
+        let slots = self.lists.get_mut(list_idx).ok_or(IndexBoundsError)?;
+        slots.pop().ok_or(IndexBoundsError)
+    }
+
+    /// Allocates a new list containing all elements of `a` followed by all elements of `b` (`None` on OOM).
+    pub fn list_concat(&mut self, a: u64, b: u64) -> Option<u64> {
+        let a_slots = self.list_slots_clone(a);
+        let b_slots = self.list_slots_clone(b);
+        let total = a_slots.len().checked_add(b_slots.len())?;
+        let mut combined = Vec::new();
+        combined.try_reserve_exact(total).ok()?;
+        combined.extend_from_slice(&a_slots);
+        combined.extend_from_slice(&b_slots);
+        self.alloc_list_from_vec(combined)
+    }
+
+    /// Allocates a sub-list `xs[start..end]` (`Err(IndexBoundsError)` if `start < 0`, `end < start`,
+    /// or `end > len`; `Ok(None)` on OOM).
+    pub fn list_slice(
+        &mut self,
+        handle: u64,
+        start: i64,
+        end: i64,
+    ) -> Result<Option<u64>, IndexBoundsError> {
+        if start < 0 || end < start {
+            return Err(IndexBoundsError);
+        }
+        let s_idx = usize::try_from(start).map_err(|_| IndexBoundsError)?;
+        let e_idx = usize::try_from(end).map_err(|_| IndexBoundsError)?;
+        let list_idx = usize::try_from(handle).map_err(|_| IndexBoundsError)?;
+        let slots = self.lists.get(list_idx).ok_or(IndexBoundsError)?;
+        if e_idx > slots.len() {
+            return Err(IndexBoundsError);
+        }
+        let sub_len = e_idx - s_idx;
+        let mut sub = Vec::new();
+        if sub.try_reserve_exact(sub_len).is_err() {
+            return Ok(None);
+        }
+        sub.extend_from_slice(&slots[s_idx..e_idx]);
+        Ok(self.alloc_list_from_vec(sub))
+    }
+
+    /// Copies a homogeneous `tuple` handle's elements into a newly allocated mutable list (`None` on OOM).
+    pub fn tuple_to_list(&mut self, tuple_handle: u64) -> Option<u64> {
+        let tup_slots = usize::try_from(tuple_handle)
+            .ok()
+            .and_then(|idx| self.tuples.get(idx))
+            .cloned()
+            .unwrap_or_default();
+        let mut copy = Vec::new();
+        copy.try_reserve_exact(tup_slots.len()).ok()?;
+        copy.extend_from_slice(&tup_slots);
+        self.alloc_list_from_vec(copy)
+    }
+
     /// Allocates an immutable tuple of `len` 64-bit slots (`None` on OOM).
     pub fn alloc_tuple(&mut self, len: usize) -> Option<u64> {
         if len == 0 {

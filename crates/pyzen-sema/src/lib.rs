@@ -214,4 +214,55 @@ mod tests {
             codes::E2008_INVALID_SCOPE,
         );
     }
+
+    #[test]
+    fn validates_phase_11_stdlib_signatures_and_rejects_mismatches() {
+        assert_ok(concat!(
+            "eprint(\"aviso\")\n",
+            "n: int = parse_int(str_trim(\"  42 \"))\n",
+            "f: float = parse_float(\"3.5\")\n",
+            "c: int = ord(chr(65))\n",
+            "partes: list[str] = str_split(str_lower(str_upper(\"A,B\")), \",\")\n",
+            "unido: str = str_join(partes, \"-\")\n",
+            "sub: str = str_slice(str_replace(unido, \"-\", \":\"), 0, 1)\n",
+            "ok: bool = str_starts_with(sub, \"a\") and str_ends_with(sub, \"a\") and str_contains(sub, \"a\")\n",
+            "pos: int = str_find(unido, \"b\")\n",
+            "xs: list[int] = tuple_to_list((1, 2, 3))\n",
+            "list_push(xs, 4)\n",
+            "ultimo: int = list_pop(xs)\n",
+            "ys: list[int] = list_slice(list_concat(xs, []), 0, 2)\n",
+            "total_i: int = sum(ys) + abs(-5) + min(1, 2) + max(3, 4) + pow_int(2, 8) + clamp_int(ultimo, 0, 10)\n",
+            "total_f: float = sum([1.5, 2.5]) + abs(-1.5) + min(1.0, 2.0) + max(1.0, 2.0) + pow_float(2.0, 3.0) + sqrt(9.0) + clamp_float(f, 0.0, 5.0)\n",
+            "redondeo: int = floor(total_f) + ceil(total_f) + round(total_f) + n + c + pos + total_i\n",
+            "assert_true(ok and redondeo > 0, \"invariante\")\n",
+            "if file_exists(\"demo.txt\"):\n",
+            "    txt: str = read_file(\"demo.txt\")\n",
+            "    write_file(\"out.txt\", txt)\n",
+            "    append_file(\"out.txt\", \"\\n\")\n",
+            "else:\n",
+            "    panic(\"faltante\")\n",
+        ));
+
+        assert_err_code(
+            "x: int = min(1, 2.0)\n",
+            codes::E0302_TYPE_MISMATCH_ARGUMENT,
+        );
+        assert_err_code(
+            "x: int = sum([\"a\", \"b\"])\n",
+            codes::E0302_TYPE_MISMATCH_ARGUMENT,
+        );
+        assert_err_code(
+            "xs: list[int] = [1]\nlist_push(xs, \"no\")\n",
+            codes::E0302_TYPE_MISMATCH_ARGUMENT,
+        );
+        assert_err_code(
+            "ys: list[int] = tuple_to_list((1, \"dos\"))\n",
+            codes::E0313_TUPLE_MISMATCH,
+        );
+        assert_err_code(
+            "assert_true(1, \"no bool\")\n",
+            codes::E0302_TYPE_MISMATCH_ARGUMENT,
+        );
+        assert_err_code("x: int = parse_int()\n", codes::E0309_WRONG_ARITY);
+    }
 }

@@ -9,6 +9,7 @@
 
 pub mod arena;
 pub mod format;
+pub mod stdlib;
 pub mod trap;
 
 use std::cmp::Ordering;
@@ -433,6 +434,339 @@ pub extern "C" fn pyzen_rt_trap_overflow(byte_start: u32, byte_end: u32) -> ! {
         byte_start,
         byte_end,
     )
+}
+
+// --- Phase 11 Standard-Library FFI Exports ---
+
+/// Writes a 64-bit signed integer followed by `\n` to `stderr`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_eprint_int(value: i64) {
+    stdlib::eprint_int(value);
+}
+
+/// Writes an `f64` followed by `\n` to `stderr`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_eprint_float(value: f64) {
+    stdlib::eprint_float(value);
+}
+
+/// Writes a boolean (`True` / `False`) followed by `\n` to `stderr`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_eprint_bool(value: u8) {
+    stdlib::eprint_bool(value);
+}
+
+/// Writes an arena string followed by `\n` to `stderr`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_eprint_str(handle: u64) {
+    stdlib::eprint_str(handle);
+}
+
+/// Parses a 64-bit signed integer from an arena string (`E6007` on failure).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_parse_int(handle: u64, byte_start: u32, byte_end: u32) -> i64 {
+    stdlib::parse_int(handle, byte_start, byte_end)
+}
+
+/// Parses an `f64` from an arena string (`E6007` on failure).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_parse_float(handle: u64, byte_start: u32, byte_end: u32) -> f64 {
+    stdlib::parse_float(handle, byte_start, byte_end)
+}
+
+/// Returns the Unicode scalar code point of a 1-char string (`E6007` if `len != 1`).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_ord(handle: u64, byte_start: u32, byte_end: u32) -> i64 {
+    stdlib::ord(handle, byte_start, byte_end)
+}
+
+/// Converts a Unicode scalar code point to a 1-char string (`E6007` on invalid code).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_chr(code: i64, byte_start: u32, byte_end: u32) -> u64 {
+    stdlib::chr(code, byte_start, byte_end)
+}
+
+/// Trims leading and trailing Unicode whitespace.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_str_trim(handle: u64, byte_start: u32, byte_end: u32) -> u64 {
+    stdlib::str_trim(handle, byte_start, byte_end)
+}
+
+/// Converts an arena string to Unicode uppercase.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_str_upper(handle: u64, byte_start: u32, byte_end: u32) -> u64 {
+    stdlib::str_upper(handle, byte_start, byte_end)
+}
+
+/// Converts an arena string to Unicode lowercase.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_str_lower(handle: u64, byte_start: u32, byte_end: u32) -> u64 {
+    stdlib::str_lower(handle, byte_start, byte_end)
+}
+
+/// Checks if `s` starts with `prefix`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_str_starts_with(s: u64, prefix: u64) -> u8 {
+    stdlib::str_starts_with(s, prefix)
+}
+
+/// Checks if `s` ends with `suffix`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_str_ends_with(s: u64, suffix: u64) -> u8 {
+    stdlib::str_ends_with(s, suffix)
+}
+
+/// Checks if `s` contains `sub`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_str_contains(s: u64, sub: u64) -> u8 {
+    stdlib::str_contains(s, sub)
+}
+
+/// Returns the Unicode scalar index of `sub` in `s`, or `-1`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_str_find(s: u64, sub: u64) -> i64 {
+    stdlib::str_find(s, sub)
+}
+
+/// Replaces all occurrences of `old` with `new` in `s`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_str_replace(
+    s: u64,
+    old: u64,
+    new: u64,
+    byte_start: u32,
+    byte_end: u32,
+) -> u64 {
+    stdlib::str_replace(s, old, new, byte_start, byte_end)
+}
+
+/// Extracts Unicode scalar slice `s[start..end]` (`E6003` if out of bounds).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_str_slice(
+    s: u64,
+    start: i64,
+    end: i64,
+    byte_start: u32,
+    byte_end: u32,
+) -> u64 {
+    stdlib::str_slice(s, start, end, byte_start, byte_end)
+}
+
+/// Splits `s` by non-empty `sep` into `list[str]` (`E6007` if `sep == ""`).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_str_split(s: u64, sep: u64, byte_start: u32, byte_end: u32) -> u64 {
+    stdlib::str_split(s, sep, byte_start, byte_end)
+}
+
+/// Joins `parts: list[str]` with `sep: str`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_str_join(parts: u64, sep: u64, byte_start: u32, byte_end: u32) -> u64 {
+    stdlib::str_join(parts, sep, byte_start, byte_end)
+}
+
+/// Appends an element to a list in place.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_list_push(list: u64, bits: u64, byte_start: u32, byte_end: u32) {
+    stdlib::list_push(list, bits, byte_start, byte_end);
+}
+
+/// Pops the last element of a list (`E6003` if empty).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_list_pop(list: u64, byte_start: u32, byte_end: u32) -> u64 {
+    stdlib::list_pop(list, byte_start, byte_end)
+}
+
+/// Concatenates two homogeneous lists into a new list.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_list_concat(a: u64, b: u64, byte_start: u32, byte_end: u32) -> u64 {
+    stdlib::list_concat(a, b, byte_start, byte_end)
+}
+
+/// Extracts sub-list `xs[start..end]` (`E6003` if out of bounds).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_list_slice(
+    list: u64,
+    start: i64,
+    end: i64,
+    byte_start: u32,
+    byte_end: u32,
+) -> u64 {
+    stdlib::list_slice(list, start, end, byte_start, byte_end)
+}
+
+/// Converts a homogeneous tuple handle into a mutable list handle.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_tuple_to_list(tuple: u64, byte_start: u32, byte_end: u32) -> u64 {
+    stdlib::tuple_to_list(tuple, byte_start, byte_end)
+}
+
+/// Checked integer absolute value (`E6002` on `i64::MIN`).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_abs_int(x: i64, byte_start: u32, byte_end: u32) -> i64 {
+    stdlib::abs_int(x, byte_start, byte_end)
+}
+
+/// IEEE-754 `NaN`-propagating `min(a: float, b: float)`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_min_float(a: f64, b: f64) -> f64 {
+    stdlib::min_float(a, b)
+}
+
+/// IEEE-754 `NaN`-propagating `max(a: float, b: float)`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_max_float(a: f64, b: f64) -> f64 {
+    stdlib::max_float(a, b)
+}
+
+/// Checked sum over `list[int]` (`E6002` on overflow).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_sum_int(list: u64, byte_start: u32, byte_end: u32) -> i64 {
+    stdlib::sum_int(list, byte_start, byte_end)
+}
+
+/// Sum over `list[float]`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_sum_float(list: u64) -> f64 {
+    stdlib::sum_float(list)
+}
+
+/// Checked integer exponentiation (`E6007` if `exp < 0`, `E6002` on overflow).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_pow_int(base: i64, exp: i64, byte_start: u32, byte_end: u32) -> i64 {
+    stdlib::pow_int(base, exp, byte_start, byte_end)
+}
+
+/// Floating-point exponentiation `base ** exp`.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_pow_float(base: f64, exp: f64) -> f64 {
+    stdlib::pow_float(base, exp)
+}
+
+/// Checked square root (`E6007` if `x < 0.0`).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_sqrt(x: f64, byte_start: u32, byte_end: u32) -> f64 {
+    stdlib::sqrt_checked(x, byte_start, byte_end)
+}
+
+/// Floor to `i64` (`E6002` on overflow/`NaN`/`inf`).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_floor(x: f64, byte_start: u32, byte_end: u32) -> i64 {
+    stdlib::floor_to_int(x, byte_start, byte_end)
+}
+
+/// Ceil to `i64` (`E6002` on overflow/`NaN`/`inf`).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_ceil(x: f64, byte_start: u32, byte_end: u32) -> i64 {
+    stdlib::ceil_to_int(x, byte_start, byte_end)
+}
+
+/// Round-ties-even to `i64` (`E6002` on overflow/`NaN`/`inf`).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_round(x: f64, byte_start: u32, byte_end: u32) -> i64 {
+    stdlib::round_to_int(x, byte_start, byte_end)
+}
+
+/// Clamps `val` to `[lo, hi]` (`E6007` if `lo > hi`).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_clamp_int(
+    val: i64,
+    lo: i64,
+    hi: i64,
+    byte_start: u32,
+    byte_end: u32,
+) -> i64 {
+    stdlib::clamp_int(val, lo, hi, byte_start, byte_end)
+}
+
+/// Clamps `val` to `[lo, hi]` (`E6007` if `lo > hi` or `NaN` bounds).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_clamp_float(
+    val: f64,
+    lo: f64,
+    hi: f64,
+    byte_start: u32,
+    byte_end: u32,
+) -> f64 {
+    stdlib::clamp_float(val, lo, hi, byte_start, byte_end)
+}
+
+/// Runtime assertion (`E6006` if `cond == 0`).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_assert_true(cond: u8, msg: u64, byte_start: u32, byte_end: u32) {
+    stdlib::assert_true(cond, msg, byte_start, byte_end);
+}
+
+/// Unconditional user panic (`E6006`).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_panic(msg: u64, byte_start: u32, byte_end: u32) -> ! {
+    stdlib::panic_msg(msg, byte_start, byte_end)
+}
+
+/// Reads an entire UTF-8 text file (`E6005` on I/O failure).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_read_file(path: u64, byte_start: u32, byte_end: u32) -> u64 {
+    stdlib::read_file(path, byte_start, byte_end)
+}
+
+/// Writes an entire UTF-8 text file (`E6005` on I/O failure).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_write_file(path: u64, content: u64, byte_start: u32, byte_end: u32) {
+    stdlib::write_file(path, content, byte_start, byte_end);
+}
+
+/// Appends UTF-8 text to a file (`E6005` on I/O failure).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_append_file(path: u64, content: u64, byte_start: u32, byte_end: u32) {
+    stdlib::append_file(path, content, byte_start, byte_end);
+}
+
+/// Checks whether `path` exists on disk.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_file_exists(path: u64) -> u8 {
+    stdlib::file_exists(path)
 }
 
 #[allow(unsafe_code)]

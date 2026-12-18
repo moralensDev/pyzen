@@ -143,6 +143,8 @@ obsoleto; no se asigna su código a otro significado.
 | `E6003` | Índice fuera de rango o negativo |
 | `E6004` | Fallo de asignación de memoria |
 | `E6005` | Error de entrada/salida |
+| `E6006` | Aserción fallida (`assert_true`) o pánico explícito (`panic`) |
+| `E6007` | Valor, dominio o formato inválido en tiempo de ejecución |
 
 ### 3.8. CLI (`E7xxx`)
 

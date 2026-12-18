@@ -1,6 +1,6 @@
 # Roadmap de Pyzen
 
-**Última actualización:** séptima entrega — Fases 0 a 10 completadas (**Hito D «Lenguaje utilizable» completado** con el ejecutable `pyzen`).
+**Última actualización:** octava entrega — Fases 0 a 11 completadas (compilador AOT optimizador, CLI `pyzen` y biblioteca estándar nativa completa).
 
 ## 1. Estado de las fases
 
@@ -17,7 +17,7 @@
 | 8 | Runtime y ejecutables | Completada (`pyzen-runtime` + enlazador autónomo) | 7 |
 | 9 | Optimizaciones | Completada (`pyzen-ir::opt` + niveles `O0`/`O1` en Cranelift) | 8 |
 | 10 | CLI y experiencia de desarrollo | Completada (`pyzen-cli`: binario `pyzen` y `docs/cli.md`) | 5-8 |
-| 11 | Biblioteca estándar | Pendiente | 8, 10 |
+| 11 | Biblioteca estándar | Completada (39 funciones nativas tipadas y `docs/stdlib.md`) | 8, 10 |
 | 12 | Módulos y proyectos | Pendiente | 10, 11 |
 | 13 | Clases y POO | Pendiente | 12 |
 | 14 | Pruebas completas y estabilidad | Pendiente | 1-13 |
@@ -98,10 +98,9 @@ Entregado:
 
 ## 5. Próximos pasos (en orden estricto, sin saltar fases)
 
-1. Ampliar la biblioteca estándar tipada sin depender de Python (**Fase 11**).
-2. Implementar el sistema de módulos e importaciones multimódulo (**Fase 12**).
-3. Implementar clases y programación orientada a objetos (**Fase 13**).
-4. Completar pruebas de estabilidad/fuzzing (**Fase 14**), editores VS Code y
+1. Implementar el sistema de módulos e importaciones multimódulo (**Fase 12**).
+2. Implementar clases y programación orientada a objetos (**Fase 13**).
+3. Completar pruebas de estabilidad/fuzzing (**Fase 14**), editores VS Code y
    PyCharm (**Fases 15–16**), empaquetado/distribución (**Fase 17**) y
    documentación final (**Fase 18**).
 

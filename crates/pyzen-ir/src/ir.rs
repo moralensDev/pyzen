@@ -198,7 +198,7 @@ pub enum IrCmpDomain {
     Unit,
 }
 
-/// Monomorphized builtin runtime operations.
+/// Monomorphized builtin and Phase 11 standard-library operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IrBuiltin {
     /// `print(x: int) -> unit`
@@ -209,6 +209,14 @@ pub enum IrBuiltin {
     PrintBool,
     /// `print(x: str) -> unit`
     PrintStr,
+    /// `eprint(x: int) -> unit`
+    EprintInt,
+    /// `eprint(x: float) -> unit`
+    EprintFloat,
+    /// `eprint(x: bool) -> unit`
+    EprintBool,
+    /// `eprint(x: str) -> unit`
+    EprintStr,
     /// `len(x: str) -> int` (counts Unicode scalar values)
     LenStr,
     /// `len(x: list[T]) -> int`
@@ -227,6 +235,158 @@ pub enum IrBuiltin {
     StrFromBool,
     /// `input() -> str`
     Input,
+    /// `parse_int(s: str) -> int` (`E6007` on invalid/overflow)
+    ParseInt,
+    /// `parse_float(s: str) -> float` (`E6007` on invalid)
+    ParseFloat,
+    /// `ord(c: str) -> int` (`E6007` if `len(c) != 1`)
+    Ord,
+    /// `chr(code: int) -> str` (`E6007` if invalid Unicode scalar)
+    Chr,
+    /// `str_trim(s: str) -> str`
+    StrTrim,
+    /// `str_upper(s: str) -> str`
+    StrUpper,
+    /// `str_lower(s: str) -> str`
+    StrLower,
+    /// `str_starts_with(s: str, prefix: str) -> bool`
+    StrStartsWith,
+    /// `str_ends_with(s: str, suffix: str) -> bool`
+    StrEndsWith,
+    /// `str_contains(s: str, sub: str) -> bool`
+    StrContains,
+    /// `str_find(s: str, sub: str) -> int`
+    StrFind,
+    /// `str_replace(s: str, old: str, new: str) -> str`
+    StrReplace,
+    /// `str_slice(s: str, start: int, end: int) -> str` (`E6003` on out-of-bounds)
+    StrSlice,
+    /// `str_split(s: str, sep: str) -> list[str]` (`E6007` if `sep == ""`)
+    StrSplit,
+    /// `str_join(parts: list[str], sep: str) -> str`
+    StrJoin,
+    /// `list_push(xs: list[T], val: T) -> unit`
+    ListPush,
+    /// `list_pop(xs: list[T]) -> T` (`E6003` if empty)
+    ListPop,
+    /// `list_concat(a: list[T], b: list[T]) -> list[T]`
+    ListConcat,
+    /// `list_slice(xs: list[T], start: int, end: int) -> list[T]` (`E6003` on out-of-bounds)
+    ListSlice,
+    /// `tuple_to_list(t: tuple[T, ...]) -> list[T]`
+    TupleToList,
+    /// `abs(x: int) -> int` (`E6002` on `i64::MIN`)
+    AbsInt,
+    /// `abs(x: float) -> float`
+    AbsFloat,
+    /// `min(a: int, b: int) -> int`
+    MinInt,
+    /// `min(a: float, b: float) -> float`
+    MinFloat,
+    /// `max(a: int, b: int) -> int`
+    MaxInt,
+    /// `max(a: float, b: float) -> float`
+    MaxFloat,
+    /// `sum(xs: list[int]) -> int` (`E6002` on overflow)
+    SumInt,
+    /// `sum(xs: list[float]) -> float`
+    SumFloat,
+    /// `pow_int(base: int, exp: int) -> int` (`E6007` if `exp < 0`, `E6002` on overflow)
+    PowInt,
+    /// `pow_float(base: float, exp: float) -> float`
+    PowFloat,
+    /// `sqrt(x: float) -> float` (`E6007` if `x < 0.0`)
+    Sqrt,
+    /// `floor(x: float) -> int` (`E6002` on NaN/inf/out-of-range)
+    Floor,
+    /// `ceil(x: float) -> int` (`E6002` on NaN/inf/out-of-range)
+    Ceil,
+    /// `round(x: float) -> int` (`E6002` on NaN/inf/out-of-range)
+    Round,
+    /// `clamp_int(val: int, lo: int, hi: int) -> int` (`E6007` if `lo > hi`)
+    ClampInt,
+    /// `clamp_float(val: float, lo: float, hi: float) -> float` (`E6007` if `lo > hi` or NaN bounds)
+    ClampFloat,
+    /// `assert_true(cond: bool, msg: str) -> unit` (`E6006` if `!cond`)
+    AssertTrue,
+    /// `panic(msg: str) -> unit` (`E6006` unconditionally)
+    Panic,
+    /// `read_file(path: str) -> str` (`E6005` on I/O failure)
+    ReadFile,
+    /// `write_file(path: str, content: str) -> unit` (`E6005` on I/O failure)
+    WriteFile,
+    /// `append_file(path: str, content: str) -> unit` (`E6005` on I/O failure)
+    AppendFile,
+    /// `file_exists(path: str) -> bool`
+    FileExists,
+}
+
+impl IrBuiltin {
+    /// Canonical mnemonic printed in textual `pyzen-ir`.
+    #[must_use]
+    pub const fn mnemonic(self) -> &'static str {
+        match self {
+            Self::PrintInt => "print.int",
+            Self::PrintFloat => "print.float",
+            Self::PrintBool => "print.bool",
+            Self::PrintStr => "print.str",
+            Self::EprintInt => "eprint.int",
+            Self::EprintFloat => "eprint.float",
+            Self::EprintBool => "eprint.bool",
+            Self::EprintStr => "eprint.str",
+            Self::LenStr => "len.str",
+            Self::LenList => "len.list",
+            Self::LenTuple => "len.tuple",
+            Self::IntFromFloat => "int_from_float",
+            Self::FloatFromInt => "float_from_int",
+            Self::StrFromInt => "str_from_int",
+            Self::StrFromFloat => "str_from_float",
+            Self::StrFromBool => "str_from_bool",
+            Self::Input => "input",
+            Self::ParseInt => "parse_int",
+            Self::ParseFloat => "parse_float",
+            Self::Ord => "ord",
+            Self::Chr => "chr",
+            Self::StrTrim => "str_trim",
+            Self::StrUpper => "str_upper",
+            Self::StrLower => "str_lower",
+            Self::StrStartsWith => "str_starts_with",
+            Self::StrEndsWith => "str_ends_with",
+            Self::StrContains => "str_contains",
+            Self::StrFind => "str_find",
+            Self::StrReplace => "str_replace",
+            Self::StrSlice => "str_slice",
+            Self::StrSplit => "str_split",
+            Self::StrJoin => "str_join",
+            Self::ListPush => "list_push",
+            Self::ListPop => "list_pop",
+            Self::ListConcat => "list_concat",
+            Self::ListSlice => "list_slice",
+            Self::TupleToList => "tuple_to_list",
+            Self::AbsInt => "abs.int",
+            Self::AbsFloat => "abs.float",
+            Self::MinInt => "min.int",
+            Self::MinFloat => "min.float",
+            Self::MaxInt => "max.int",
+            Self::MaxFloat => "max.float",
+            Self::SumInt => "sum.int",
+            Self::SumFloat => "sum.float",
+            Self::PowInt => "pow.int",
+            Self::PowFloat => "pow.float",
+            Self::Sqrt => "sqrt",
+            Self::Floor => "floor",
+            Self::Ceil => "ceil",
+            Self::Round => "round",
+            Self::ClampInt => "clamp.int",
+            Self::ClampFloat => "clamp.float",
+            Self::AssertTrue => "assert_true",
+            Self::Panic => "panic",
+            Self::ReadFile => "read_file",
+            Self::WriteFile => "write_file",
+            Self::AppendFile => "append_file",
+            Self::FileExists => "file_exists",
+        }
+    }
 }
 
 /// A single straight-line IR instruction paired with its source [`Span`].

@@ -75,6 +75,92 @@ pub enum RuntimeSymbol {
     TrapDivZero,
     /// `void pyzen_rt_trap_overflow(uint32_t, uint32_t)` (noreturn)
     TrapOverflow,
+    /// `void pyzen_rt_eprint_int(int64_t)`
+    EprintInt,
+    /// `void pyzen_rt_eprint_float(double)`
+    EprintFloat,
+    /// `void pyzen_rt_eprint_bool(uint8_t)`
+    EprintBool,
+    /// `void pyzen_rt_eprint_str(uint64_t)`
+    EprintStr,
+    /// `int64_t pyzen_rt_parse_int(uint64_t, uint32_t, uint32_t)`
+    ParseInt,
+    /// `double pyzen_rt_parse_float(uint64_t, uint32_t, uint32_t)`
+    ParseFloat,
+    /// `int64_t pyzen_rt_ord(uint64_t, uint32_t, uint32_t)`
+    Ord,
+    /// `uint64_t pyzen_rt_chr(int64_t, uint32_t, uint32_t)`
+    Chr,
+    /// `uint64_t pyzen_rt_str_trim(uint64_t, uint32_t, uint32_t)`
+    StrTrim,
+    /// `uint64_t pyzen_rt_str_upper(uint64_t, uint32_t, uint32_t)`
+    StrUpper,
+    /// `uint64_t pyzen_rt_str_lower(uint64_t, uint32_t, uint32_t)`
+    StrLower,
+    /// `uint8_t pyzen_rt_str_starts_with(uint64_t, uint64_t)`
+    StrStartsWith,
+    /// `uint8_t pyzen_rt_str_ends_with(uint64_t, uint64_t)`
+    StrEndsWith,
+    /// `uint8_t pyzen_rt_str_contains(uint64_t, uint64_t)`
+    StrContains,
+    /// `int64_t pyzen_rt_str_find(uint64_t, uint64_t)`
+    StrFind,
+    /// `uint64_t pyzen_rt_str_replace(uint64_t, uint64_t, uint64_t, uint32_t, uint32_t)`
+    StrReplace,
+    /// `uint64_t pyzen_rt_str_slice(uint64_t, int64_t, int64_t, uint32_t, uint32_t)`
+    StrSlice,
+    /// `uint64_t pyzen_rt_str_split(uint64_t, uint64_t, uint32_t, uint32_t)`
+    StrSplit,
+    /// `uint64_t pyzen_rt_str_join(uint64_t, uint64_t, uint32_t, uint32_t)`
+    StrJoin,
+    /// `void pyzen_rt_list_push(uint64_t, uint64_t, uint32_t, uint32_t)`
+    ListPush,
+    /// `uint64_t pyzen_rt_list_pop(uint64_t, uint32_t, uint32_t)`
+    ListPop,
+    /// `uint64_t pyzen_rt_list_concat(uint64_t, uint64_t, uint32_t, uint32_t)`
+    ListConcat,
+    /// `uint64_t pyzen_rt_list_slice(uint64_t, int64_t, int64_t, uint32_t, uint32_t)`
+    ListSlice,
+    /// `uint64_t pyzen_rt_tuple_to_list(uint64_t, uint32_t, uint32_t)`
+    TupleToList,
+    /// `int64_t pyzen_rt_abs_int(int64_t, uint32_t, uint32_t)`
+    AbsInt,
+    /// `double pyzen_rt_min_float(double, double)`
+    MinFloat,
+    /// `double pyzen_rt_max_float(double, double)`
+    MaxFloat,
+    /// `int64_t pyzen_rt_sum_int(uint64_t, uint32_t, uint32_t)`
+    SumInt,
+    /// `double pyzen_rt_sum_float(uint64_t)`
+    SumFloat,
+    /// `int64_t pyzen_rt_pow_int(int64_t, int64_t, uint32_t, uint32_t)`
+    PowInt,
+    /// `double pyzen_rt_pow_float(double, double)`
+    PowFloat,
+    /// `double pyzen_rt_sqrt(double, uint32_t, uint32_t)`
+    Sqrt,
+    /// `int64_t pyzen_rt_floor(double, uint32_t, uint32_t)`
+    Floor,
+    /// `int64_t pyzen_rt_ceil(double, uint32_t, uint32_t)`
+    Ceil,
+    /// `int64_t pyzen_rt_round(double, uint32_t, uint32_t)`
+    Round,
+    /// `int64_t pyzen_rt_clamp_int(int64_t, int64_t, int64_t, uint32_t, uint32_t)`
+    ClampInt,
+    /// `double pyzen_rt_clamp_float(double, double, double, uint32_t, uint32_t)`
+    ClampFloat,
+    /// `void pyzen_rt_assert_true(uint8_t, uint64_t, uint32_t, uint32_t)`
+    AssertTrue,
+    /// `void pyzen_rt_panic(uint64_t, uint32_t, uint32_t)`
+    Panic,
+    /// `uint64_t pyzen_rt_read_file(uint64_t, uint32_t, uint32_t)`
+    ReadFile,
+    /// `void pyzen_rt_write_file(uint64_t, uint64_t, uint32_t, uint32_t)`
+    WriteFile,
+    /// `void pyzen_rt_append_file(uint64_t, uint64_t, uint32_t, uint32_t)`
+    AppendFile,
+    /// `uint8_t pyzen_rt_file_exists(uint64_t)`
+    FileExists,
 }
 
 impl RuntimeSymbol {
@@ -106,6 +192,49 @@ impl RuntimeSymbol {
         Self::RangeGet,
         Self::TrapDivZero,
         Self::TrapOverflow,
+        Self::EprintInt,
+        Self::EprintFloat,
+        Self::EprintBool,
+        Self::EprintStr,
+        Self::ParseInt,
+        Self::ParseFloat,
+        Self::Ord,
+        Self::Chr,
+        Self::StrTrim,
+        Self::StrUpper,
+        Self::StrLower,
+        Self::StrStartsWith,
+        Self::StrEndsWith,
+        Self::StrContains,
+        Self::StrFind,
+        Self::StrReplace,
+        Self::StrSlice,
+        Self::StrSplit,
+        Self::StrJoin,
+        Self::ListPush,
+        Self::ListPop,
+        Self::ListConcat,
+        Self::ListSlice,
+        Self::TupleToList,
+        Self::AbsInt,
+        Self::MinFloat,
+        Self::MaxFloat,
+        Self::SumInt,
+        Self::SumFloat,
+        Self::PowInt,
+        Self::PowFloat,
+        Self::Sqrt,
+        Self::Floor,
+        Self::Ceil,
+        Self::Round,
+        Self::ClampInt,
+        Self::ClampFloat,
+        Self::AssertTrue,
+        Self::Panic,
+        Self::ReadFile,
+        Self::WriteFile,
+        Self::AppendFile,
+        Self::FileExists,
     ];
 
     /// Symbol name in the object file's external symbol table.
@@ -138,6 +267,49 @@ impl RuntimeSymbol {
             Self::RangeGet => "pyzen_rt_range_get",
             Self::TrapDivZero => "pyzen_rt_trap_div_zero",
             Self::TrapOverflow => "pyzen_rt_trap_overflow",
+            Self::EprintInt => "pyzen_rt_eprint_int",
+            Self::EprintFloat => "pyzen_rt_eprint_float",
+            Self::EprintBool => "pyzen_rt_eprint_bool",
+            Self::EprintStr => "pyzen_rt_eprint_str",
+            Self::ParseInt => "pyzen_rt_parse_int",
+            Self::ParseFloat => "pyzen_rt_parse_float",
+            Self::Ord => "pyzen_rt_ord",
+            Self::Chr => "pyzen_rt_chr",
+            Self::StrTrim => "pyzen_rt_str_trim",
+            Self::StrUpper => "pyzen_rt_str_upper",
+            Self::StrLower => "pyzen_rt_str_lower",
+            Self::StrStartsWith => "pyzen_rt_str_starts_with",
+            Self::StrEndsWith => "pyzen_rt_str_ends_with",
+            Self::StrContains => "pyzen_rt_str_contains",
+            Self::StrFind => "pyzen_rt_str_find",
+            Self::StrReplace => "pyzen_rt_str_replace",
+            Self::StrSlice => "pyzen_rt_str_slice",
+            Self::StrSplit => "pyzen_rt_str_split",
+            Self::StrJoin => "pyzen_rt_str_join",
+            Self::ListPush => "pyzen_rt_list_push",
+            Self::ListPop => "pyzen_rt_list_pop",
+            Self::ListConcat => "pyzen_rt_list_concat",
+            Self::ListSlice => "pyzen_rt_list_slice",
+            Self::TupleToList => "pyzen_rt_tuple_to_list",
+            Self::AbsInt => "pyzen_rt_abs_int",
+            Self::MinFloat => "pyzen_rt_min_float",
+            Self::MaxFloat => "pyzen_rt_max_float",
+            Self::SumInt => "pyzen_rt_sum_int",
+            Self::SumFloat => "pyzen_rt_sum_float",
+            Self::PowInt => "pyzen_rt_pow_int",
+            Self::PowFloat => "pyzen_rt_pow_float",
+            Self::Sqrt => "pyzen_rt_sqrt",
+            Self::Floor => "pyzen_rt_floor",
+            Self::Ceil => "pyzen_rt_ceil",
+            Self::Round => "pyzen_rt_round",
+            Self::ClampInt => "pyzen_rt_clamp_int",
+            Self::ClampFloat => "pyzen_rt_clamp_float",
+            Self::AssertTrue => "pyzen_rt_assert_true",
+            Self::Panic => "pyzen_rt_panic",
+            Self::ReadFile => "pyzen_rt_read_file",
+            Self::WriteFile => "pyzen_rt_write_file",
+            Self::AppendFile => "pyzen_rt_append_file",
+            Self::FileExists => "pyzen_rt_file_exists",
         }
     }
 
@@ -152,13 +324,13 @@ impl RuntimeSymbol {
                 }
                 sig.returns.push(AbiParam::new(types::I32));
             }
-            Self::PrintInt | Self::PrintStr => {
+            Self::PrintInt | Self::PrintStr | Self::EprintInt | Self::EprintStr => {
                 sig.params.push(AbiParam::new(types::I64));
             }
-            Self::PrintFloat => {
+            Self::PrintFloat | Self::EprintFloat => {
                 sig.params.push(AbiParam::new(types::F64));
             }
-            Self::PrintBool => {
+            Self::PrintBool | Self::EprintBool => {
                 sig.params.push(AbiParam::new(types::I8));
             }
             Self::Input => {
@@ -171,7 +343,12 @@ impl RuntimeSymbol {
                 sig.params.push(AbiParam::new(ptr_ty));
                 sig.returns.push(AbiParam::new(types::I64));
             }
-            Self::StrConcat | Self::ListGet => {
+            Self::StrConcat
+            | Self::ListGet
+            | Self::StrSplit
+            | Self::StrJoin
+            | Self::ListConcat
+            | Self::PowInt => {
                 sig.params.push(AbiParam::new(types::I64));
                 sig.params.push(AbiParam::new(types::I64));
                 sig.params.push(AbiParam::new(types::I32));
@@ -183,21 +360,64 @@ impl RuntimeSymbol {
                 sig.params.push(AbiParam::new(types::I64));
                 sig.returns.push(AbiParam::new(types::I32));
             }
+            Self::StrStartsWith | Self::StrEndsWith | Self::StrContains => {
+                sig.params.push(AbiParam::new(types::I64));
+                sig.params.push(AbiParam::new(types::I64));
+                sig.returns.push(AbiParam::new(types::I8));
+            }
+            Self::FileExists => {
+                sig.params.push(AbiParam::new(types::I64));
+                sig.returns.push(AbiParam::new(types::I8));
+            }
             Self::StrLenChars | Self::ListLen | Self::TupleLen | Self::RangeLen => {
                 sig.params.push(AbiParam::new(types::I64));
                 sig.returns.push(AbiParam::new(types::I64));
             }
-            Self::StrFromInt | Self::ListNew | Self::TupleNew => {
+            Self::SumFloat => {
+                sig.params.push(AbiParam::new(types::I64));
+                sig.returns.push(AbiParam::new(types::F64));
+            }
+            Self::StrFromInt
+            | Self::ListNew
+            | Self::TupleNew
+            | Self::ParseInt
+            | Self::Ord
+            | Self::Chr
+            | Self::StrTrim
+            | Self::StrUpper
+            | Self::StrLower
+            | Self::ListPop
+            | Self::TupleToList
+            | Self::AbsInt
+            | Self::SumInt
+            | Self::ReadFile => {
                 sig.params.push(AbiParam::new(types::I64));
                 sig.params.push(AbiParam::new(types::I32));
                 sig.params.push(AbiParam::new(types::I32));
                 sig.returns.push(AbiParam::new(types::I64));
             }
-            Self::StrFromFloat => {
+            Self::ParseFloat => {
+                sig.params.push(AbiParam::new(types::I64));
+                sig.params.push(AbiParam::new(types::I32));
+                sig.params.push(AbiParam::new(types::I32));
+                sig.returns.push(AbiParam::new(types::F64));
+            }
+            Self::StrFromFloat | Self::Floor | Self::Ceil | Self::Round => {
                 sig.params.push(AbiParam::new(types::F64));
                 sig.params.push(AbiParam::new(types::I32));
                 sig.params.push(AbiParam::new(types::I32));
                 sig.returns.push(AbiParam::new(types::I64));
+            }
+            Self::Sqrt => {
+                sig.params.push(AbiParam::new(types::F64));
+                sig.params.push(AbiParam::new(types::I32));
+                sig.params.push(AbiParam::new(types::I32));
+                sig.returns.push(AbiParam::new(types::F64));
+            }
+            Self::MinFloat | Self::MaxFloat | Self::PowFloat => {
+                sig.params.push(AbiParam::new(types::F64));
+                sig.params.push(AbiParam::new(types::F64));
+                sig.returns.push(AbiParam::new(types::F64));
             }
             Self::StrFromBool => {
                 sig.params.push(AbiParam::new(types::I8));
@@ -212,23 +432,52 @@ impl RuntimeSymbol {
                 sig.params.push(AbiParam::new(types::I32));
                 sig.params.push(AbiParam::new(types::I32));
             }
+            Self::ListPush | Self::WriteFile | Self::AppendFile => {
+                sig.params.push(AbiParam::new(types::I64));
+                sig.params.push(AbiParam::new(types::I64));
+                sig.params.push(AbiParam::new(types::I32));
+                sig.params.push(AbiParam::new(types::I32));
+            }
+            Self::AssertTrue => {
+                sig.params.push(AbiParam::new(types::I8));
+                sig.params.push(AbiParam::new(types::I64));
+                sig.params.push(AbiParam::new(types::I32));
+                sig.params.push(AbiParam::new(types::I32));
+            }
+            Self::Panic => {
+                sig.params.push(AbiParam::new(types::I64));
+                sig.params.push(AbiParam::new(types::I32));
+                sig.params.push(AbiParam::new(types::I32));
+            }
             Self::TupleInitSet => {
                 sig.params.push(AbiParam::new(types::I64));
                 sig.params.push(AbiParam::new(types::I64));
                 sig.params.push(AbiParam::new(types::I64));
             }
-            Self::TupleGet | Self::RangeGet => {
+            Self::TupleGet | Self::RangeGet | Self::StrFind => {
                 sig.params.push(AbiParam::new(types::I64));
                 sig.params.push(AbiParam::new(types::I64));
                 sig.returns.push(AbiParam::new(types::I64));
             }
-            Self::RangeNew => {
+            Self::RangeNew
+            | Self::StrReplace
+            | Self::StrSlice
+            | Self::ListSlice
+            | Self::ClampInt => {
                 sig.params.push(AbiParam::new(types::I64));
                 sig.params.push(AbiParam::new(types::I64));
                 sig.params.push(AbiParam::new(types::I64));
                 sig.params.push(AbiParam::new(types::I32));
                 sig.params.push(AbiParam::new(types::I32));
                 sig.returns.push(AbiParam::new(types::I64));
+            }
+            Self::ClampFloat => {
+                sig.params.push(AbiParam::new(types::F64));
+                sig.params.push(AbiParam::new(types::F64));
+                sig.params.push(AbiParam::new(types::F64));
+                sig.params.push(AbiParam::new(types::I32));
+                sig.params.push(AbiParam::new(types::I32));
+                sig.returns.push(AbiParam::new(types::F64));
             }
             Self::TrapDivZero | Self::TrapOverflow => {
                 sig.params.push(AbiParam::new(types::I32));

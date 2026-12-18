@@ -1193,41 +1193,56 @@ impl<'a> FunctionBuilder<'a> {
             return (self.emit_const(ConstValue::Unit, span), IrType::Unit);
         };
 
+        // Handle bidirectional expected types for `str_join`, `list_push`, and `list_concat`
+        // so empty list literals like `list_concat(xs, [])` or `str_join([], ",")` lower with exact types!
+        if builtin == Builtin::StrJoin {
+            let list_str_ty = IrType::List(Box::new(IrType::Str));
+            let (a0, _) = self.lower_expr(&args[0], Some(&list_str_ty));
+            let (a1, _) = self.lower_expr(&args[1], Some(&IrType::Str));
+            return self.emit_builtin_call(IrBuiltin::StrJoin, vec![a0, a1], IrType::Str, span);
+        }
+        if builtin == Builtin::ListPush {
+            let (l_tmp, l_ty) = self.lower_expr(&args[0], None);
+            let elem_expected = match &l_ty {
+                IrType::List(inner) => Some(inner.as_ref()),
+                _ => None,
+            };
+            let (v_tmp, _) = self.lower_expr(&args[1], elem_expected);
+            return self.emit_builtin_call(
+                IrBuiltin::ListPush,
+                vec![l_tmp, v_tmp],
+                IrType::Unit,
+                span,
+            );
+        }
+        if builtin == Builtin::ListConcat {
+            let (a_tmp, a_ty) = self.lower_expr(&args[0], None);
+            let (b_tmp, _) = self.lower_expr(&args[1], Some(&a_ty));
+            return self.emit_builtin_call(IrBuiltin::ListConcat, vec![a_tmp, b_tmp], a_ty, span);
+        }
+
         let evaluated: Vec<(TempId, IrType)> =
             args.iter().map(|a| self.lower_expr(a, None)).collect();
 
         match builtin {
             Builtin::Input => {
-                let dst = self.new_temp(IrType::Str);
-                self.emit(
-                    InstKind::CallBuiltin {
-                        dst,
-                        builtin: IrBuiltin::Input,
-                        args: Vec::new(),
-                    },
-                    span,
-                );
-                (dst, IrType::Str)
+                self.emit_builtin_call(IrBuiltin::Input, Vec::new(), IrType::Str, span)
             }
 
-            Builtin::Print => {
+            Builtin::Print | Builtin::Eprint => {
                 let (arg_tmp, arg_ty) = evaluated[0].clone();
-                let op = match arg_ty {
-                    IrType::Int => IrBuiltin::PrintInt,
-                    IrType::Float => IrBuiltin::PrintFloat,
-                    IrType::Bool => IrBuiltin::PrintBool,
-                    _ => IrBuiltin::PrintStr,
+                let is_err = builtin == Builtin::Eprint;
+                let op = match (is_err, arg_ty) {
+                    (false, IrType::Int) => IrBuiltin::PrintInt,
+                    (false, IrType::Float) => IrBuiltin::PrintFloat,
+                    (false, IrType::Bool) => IrBuiltin::PrintBool,
+                    (false, _) => IrBuiltin::PrintStr,
+                    (true, IrType::Int) => IrBuiltin::EprintInt,
+                    (true, IrType::Float) => IrBuiltin::EprintFloat,
+                    (true, IrType::Bool) => IrBuiltin::EprintBool,
+                    (true, _) => IrBuiltin::EprintStr,
                 };
-                let dst = self.new_temp(IrType::Unit);
-                self.emit(
-                    InstKind::CallBuiltin {
-                        dst,
-                        builtin: op,
-                        args: vec![arg_tmp],
-                    },
-                    span,
-                );
-                (dst, IrType::Unit)
+                self.emit_builtin_call(op, vec![arg_tmp], IrType::Unit, span)
             }
 
             Builtin::Len => {
@@ -1332,7 +1347,220 @@ impl<'a> FunctionBuilder<'a> {
             }
 
             Builtin::Bool => (self.emit_const(ConstValue::Bool(false), span), IrType::Bool),
+
+            Builtin::ParseInt => {
+                self.emit_builtin_call(IrBuiltin::ParseInt, vec![evaluated[0].0], IrType::Int, span)
+            }
+            Builtin::ParseFloat => self.emit_builtin_call(
+                IrBuiltin::ParseFloat,
+                vec![evaluated[0].0],
+                IrType::Float,
+                span,
+            ),
+            Builtin::Ord => {
+                self.emit_builtin_call(IrBuiltin::Ord, vec![evaluated[0].0], IrType::Int, span)
+            }
+            Builtin::Chr => {
+                self.emit_builtin_call(IrBuiltin::Chr, vec![evaluated[0].0], IrType::Str, span)
+            }
+            Builtin::StrTrim => {
+                self.emit_builtin_call(IrBuiltin::StrTrim, vec![evaluated[0].0], IrType::Str, span)
+            }
+            Builtin::StrUpper => {
+                self.emit_builtin_call(IrBuiltin::StrUpper, vec![evaluated[0].0], IrType::Str, span)
+            }
+            Builtin::StrLower => {
+                self.emit_builtin_call(IrBuiltin::StrLower, vec![evaluated[0].0], IrType::Str, span)
+            }
+            Builtin::StrStartsWith => self.emit_builtin_call(
+                IrBuiltin::StrStartsWith,
+                vec![evaluated[0].0, evaluated[1].0],
+                IrType::Bool,
+                span,
+            ),
+            Builtin::StrEndsWith => self.emit_builtin_call(
+                IrBuiltin::StrEndsWith,
+                vec![evaluated[0].0, evaluated[1].0],
+                IrType::Bool,
+                span,
+            ),
+            Builtin::StrContains => self.emit_builtin_call(
+                IrBuiltin::StrContains,
+                vec![evaluated[0].0, evaluated[1].0],
+                IrType::Bool,
+                span,
+            ),
+            Builtin::StrFind => self.emit_builtin_call(
+                IrBuiltin::StrFind,
+                vec![evaluated[0].0, evaluated[1].0],
+                IrType::Int,
+                span,
+            ),
+            Builtin::StrReplace => self.emit_builtin_call(
+                IrBuiltin::StrReplace,
+                vec![evaluated[0].0, evaluated[1].0, evaluated[2].0],
+                IrType::Str,
+                span,
+            ),
+            Builtin::StrSlice => self.emit_builtin_call(
+                IrBuiltin::StrSlice,
+                vec![evaluated[0].0, evaluated[1].0, evaluated[2].0],
+                IrType::Str,
+                span,
+            ),
+            Builtin::StrSplit => self.emit_builtin_call(
+                IrBuiltin::StrSplit,
+                vec![evaluated[0].0, evaluated[1].0],
+                IrType::List(Box::new(IrType::Str)),
+                span,
+            ),
+            Builtin::ListPop => {
+                let elem_ty = match &evaluated[0].1 {
+                    IrType::List(inner) => (**inner).clone(),
+                    _ => IrType::Unit,
+                };
+                self.emit_builtin_call(IrBuiltin::ListPop, vec![evaluated[0].0], elem_ty, span)
+            }
+            Builtin::ListSlice => {
+                let list_ty = evaluated[0].1.clone();
+                self.emit_builtin_call(
+                    IrBuiltin::ListSlice,
+                    vec![evaluated[0].0, evaluated[1].0, evaluated[2].0],
+                    list_ty,
+                    span,
+                )
+            }
+            Builtin::TupleToList => {
+                let elem_ty = match &evaluated[0].1 {
+                    IrType::Tuple(items) => items.first().cloned().unwrap_or(IrType::Unit),
+                    _ => IrType::Unit,
+                };
+                self.emit_builtin_call(
+                    IrBuiltin::TupleToList,
+                    vec![evaluated[0].0],
+                    IrType::List(Box::new(elem_ty)),
+                    span,
+                )
+            }
+            Builtin::Abs => {
+                let (t0, ty0) = evaluated[0].clone();
+                let op = if ty0 == IrType::Float {
+                    IrBuiltin::AbsFloat
+                } else {
+                    IrBuiltin::AbsInt
+                };
+                self.emit_builtin_call(op, vec![t0], ty0, span)
+            }
+            Builtin::Min => {
+                let ty = evaluated[0].1.clone();
+                let op = if ty == IrType::Float {
+                    IrBuiltin::MinFloat
+                } else {
+                    IrBuiltin::MinInt
+                };
+                self.emit_builtin_call(op, vec![evaluated[0].0, evaluated[1].0], ty, span)
+            }
+            Builtin::Max => {
+                let ty = evaluated[0].1.clone();
+                let op = if ty == IrType::Float {
+                    IrBuiltin::MaxFloat
+                } else {
+                    IrBuiltin::MaxInt
+                };
+                self.emit_builtin_call(op, vec![evaluated[0].0, evaluated[1].0], ty, span)
+            }
+            Builtin::Sum => {
+                let is_float =
+                    matches!(&evaluated[0].1, IrType::List(inner) if **inner == IrType::Float);
+                let (op, ret_ty) = if is_float {
+                    (IrBuiltin::SumFloat, IrType::Float)
+                } else {
+                    (IrBuiltin::SumInt, IrType::Int)
+                };
+                self.emit_builtin_call(op, vec![evaluated[0].0], ret_ty, span)
+            }
+            Builtin::PowInt => self.emit_builtin_call(
+                IrBuiltin::PowInt,
+                vec![evaluated[0].0, evaluated[1].0],
+                IrType::Int,
+                span,
+            ),
+            Builtin::PowFloat => self.emit_builtin_call(
+                IrBuiltin::PowFloat,
+                vec![evaluated[0].0, evaluated[1].0],
+                IrType::Float,
+                span,
+            ),
+            Builtin::Sqrt => {
+                self.emit_builtin_call(IrBuiltin::Sqrt, vec![evaluated[0].0], IrType::Float, span)
+            }
+            Builtin::Floor => {
+                self.emit_builtin_call(IrBuiltin::Floor, vec![evaluated[0].0], IrType::Int, span)
+            }
+            Builtin::Ceil => {
+                self.emit_builtin_call(IrBuiltin::Ceil, vec![evaluated[0].0], IrType::Int, span)
+            }
+            Builtin::Round => {
+                self.emit_builtin_call(IrBuiltin::Round, vec![evaluated[0].0], IrType::Int, span)
+            }
+            Builtin::ClampInt => self.emit_builtin_call(
+                IrBuiltin::ClampInt,
+                vec![evaluated[0].0, evaluated[1].0, evaluated[2].0],
+                IrType::Int,
+                span,
+            ),
+            Builtin::ClampFloat => self.emit_builtin_call(
+                IrBuiltin::ClampFloat,
+                vec![evaluated[0].0, evaluated[1].0, evaluated[2].0],
+                IrType::Float,
+                span,
+            ),
+            Builtin::AssertTrue => self.emit_builtin_call(
+                IrBuiltin::AssertTrue,
+                vec![evaluated[0].0, evaluated[1].0],
+                IrType::Unit,
+                span,
+            ),
+            Builtin::Panic => {
+                self.emit_builtin_call(IrBuiltin::Panic, vec![evaluated[0].0], IrType::Unit, span)
+            }
+            Builtin::ReadFile => {
+                self.emit_builtin_call(IrBuiltin::ReadFile, vec![evaluated[0].0], IrType::Str, span)
+            }
+            Builtin::WriteFile => self.emit_builtin_call(
+                IrBuiltin::WriteFile,
+                vec![evaluated[0].0, evaluated[1].0],
+                IrType::Unit,
+                span,
+            ),
+            Builtin::AppendFile => self.emit_builtin_call(
+                IrBuiltin::AppendFile,
+                vec![evaluated[0].0, evaluated[1].0],
+                IrType::Unit,
+                span,
+            ),
+            Builtin::FileExists => self.emit_builtin_call(
+                IrBuiltin::FileExists,
+                vec![evaluated[0].0],
+                IrType::Bool,
+                span,
+            ),
+            Builtin::StrJoin | Builtin::ListPush | Builtin::ListConcat => {
+                (self.emit_const(ConstValue::Unit, span), IrType::Unit)
+            }
         }
+    }
+
+    fn emit_builtin_call(
+        &mut self,
+        builtin: IrBuiltin,
+        args: Vec<TempId>,
+        ret_ty: IrType,
+        span: Span,
+    ) -> (TempId, IrType) {
+        let dst = self.new_temp(ret_ty.clone());
+        self.emit(InstKind::CallBuiltin { dst, builtin, args }, span);
+        (dst, ret_ty)
     }
 
     fn lookup_target_type(&self, name: &str) -> Option<IrType> {

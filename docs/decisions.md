@@ -553,3 +553,44 @@ borrados accidentales en `pyzen clean`.
   dependencias ni el tiempo de compilación.
 - Las futuras extensiones de VS Code y PyCharm (Fases 15–16) disponen desde hoy
   de una interfaz CLI estable (`pyzen check --format json` y códigos `0`/`1`/`2`).
+
+---
+
+## ADR-0025 — Biblioteca estándar tipada de primera versión en el preludio nativo (Fase 11)
+
+**Estado:** aceptada.
+
+**Contexto:** la Fase 11 requiere proporcionar consola (`stdout`/`stderr`),
+cadenas UTF-8, operaciones dinámicas sobre listas, conversión desde tuplas,
+análisis numérico de texto, matemáticas básicas, manejo explícito de invariantes
+y acceso básico a archivos sin depender de Python y antes de introducir
+importaciones multimódulo (Fase 12) o métodos de clases (Fase 13).
+
+**Decisión:**
+
+1. Exponer las funciones de la biblioteca estándar 0.1 en el preludio tipado con
+   precedencia inferior a las funciones definidas por el usuario, monomorfizando
+   en `pyzen-ir` las funciones sobrecargadas (`eprint`, `abs`, `min`, `max`,
+   `sum`) y operando uniformemente sobre ranuras de 64 bits en la arena para las
+   operaciones polimórficas de listas (`list_push`, `list_pop`, `list_concat`,
+   `list_slice`, `tuple_to_list`).
+2. Separar las conversiones numéricas directas (`int(float)`, `float(int)`) del
+   análisis falible de cadenas (`parse_int(str)`, `parse_float(str)`),
+   conservando `E0307` en `int("12")` y `float("1.0")` y reportando diagnósticos
+   estructurados en tiempo de ejecución mediante dos nuevos códigos estables:
+   - `E6006`: aserción fallida (`assert_true`) o `panic`.
+   - `E6007`: error de valor, dominio o formato (`parse_int`, `parse_float`,
+     `ord`, `chr`, `str_split` con separador vacío, `sqrt` negativo, `pow_int`
+     con exponente negativo, `clamp_*` con `min > max`).
+3. Implementar toda la lógica en `crates/pyzen-runtime/src/arena.rs` y
+   `crates/pyzen-runtime/src/stdlib.rs` bajo `#![forbid(unsafe_code)]`, dejando
+   en `lib.rs` únicamente envoltorios `extern "C"` de una línea, y excluir
+   `LenList` del CSE local en `pyzen-ir::opt` dado que `list_push` y `list_pop`
+   modifican la longitud de una lista en sitio.
+
+**Consecuencias:**
+
+- Pyzen dispone de una biblioteca estándar práctica y completamente nativa para
+  programas reales de consola, procesamiento de texto, algoritmos y archivos.
+- En la Fase 12, el sistema de módulos podrá ofrecer además espacios de nombres
+  (`math`, `fs`, `str`) apoyándose directamente en estas primitivas verificadas.

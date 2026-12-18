@@ -9,6 +9,22 @@ y el proyecto utiliza versionado semántico.
 
 ### Añadido
 
+- Biblioteca estándar nativa tipada (Fase 11):
+  - 31 nuevas funciones tipadas integradas de extremo a extremo en `pyzen-sema`,
+    `pyzen-ir` (incluido verificador y plegado constante), `pyzen-codegen` y
+    `pyzen-runtime` (`stdlib.rs` y `arena.rs`, `#![forbid(unsafe_code)]`):
+    consola (`eprint`), conversiones y escalares Unicode (`parse_int`,
+    `parse_float`, `ord`, `chr`), cadenas UTF-8 (`str_trim`, `str_upper`,
+    `str_lower`, `str_starts_with`, `str_ends_with`, `str_contains`, `str_find`,
+    `str_replace`, `str_slice`, `str_split`, `str_join`), listas dinámicas y
+    tuplas (`list_push`, `list_pop`, `list_concat`, `list_slice`,
+    `tuple_to_list`), matemáticas y utilidades (`abs`, `min`, `max`, `sum`,
+    `pow_int`, `pow_float`, `sqrt`, `floor`, `ceil`, `round`, `clamp_int`,
+    `clamp_float`), manejo de errores (`assert_true`, `panic`, nuevos códigos
+    `E6006` y `E6007`) y acceso básico a archivos (`file_exists`, `read_file`,
+    `write_file`, `append_file`).
+  - Referencia oficial `docs/stdlib.md` y batería diferencial `-O0` vs `-O1` en
+    `crates/pyzen-codegen/tests/stdlib_execution.rs`.
 - CLI `pyzen` y experiencia de desarrollo en `crates/pyzen-cli` (Fase 10 — **Hito D completado**):
   - Binario `pyzen` sin dependencias externas (`#![forbid(unsafe_code)]`) con
     los comandos `--version`, `--help`/`help`, `check`, `build`, `run`, `new`,
@@ -99,7 +115,6 @@ y el proyecto utiliza versionado semántico.
 
 ### Limitaciones conocidas
 
-- Los proyectos de la versión `0.1` compilan un único módulo de entrada
-  (`src/main.pyzen`); la biblioteca estándar ampliada (Fase 11), las
-  importaciones multimódulo (Fase 12) y las clases (Fase 13) corresponden al
-  Hito E.
+- Los proyectos compilan actualmente un único archivo de entrada
+  (`src/main.pyzen`); el sistema de importaciones multimódulo (Fase 12) y las
+  clases (Fase 13) son las siguientes entregas en orden estricto.

@@ -6,13 +6,13 @@ Pyzen es un lenguaje de programación con sintaxis de Python, tipado estático
 obligatorio y compilación a ejecutables nativos. El compilador se implementa en
 Rust y el backend previsto utiliza Cranelift.
 
-> **Estado actual: Fases 0 a 10 completadas — Hito D («Lenguaje utilizable») alcanzado.**
-> Ya puedes crear proyectos, verificar tipos, ejecutar pruebas, compilar y
-> correr ejecutables nativos autónomos directamente desde la terminal con el
-> comando `pyzen` (`new`, `check`, `build`, `run`, `test`, `clean`, `doctor`),
-> sin depender de Python. Siguientes fases del roadmap (Hito E — Producto):
-> biblioteca estándar (Fase 11), módulos múltiples (Fase 12), clases (Fase 13)
-> e integración con editores y distribución (Fases 14–18).
+> **Estado actual: Fases 0 a 11 completadas — Compilador AOT optimizador, CLI `pyzen` y Biblioteca Estándar nativa.**
+> Ya puedes crear proyectos, verificar tipos, ejecutar pruebas, usar las 39
+> funciones tipadas de la biblioteca estándar (consola, cadenas UTF-8, listas
+> dinámicas, matemáticas, aserciones y archivos) y compilar ejecutables nativos
+> autónomos con `pyzen` sin depender de Python. Siguientes fases del roadmap:
+> módulos múltiples e `import` (Fase 12), clases (Fase 13) e integración con
+> editores y distribución (Fases 14–18).
 
 ## Qué contiene el repositorio
 
@@ -35,7 +35,7 @@ Rust y el backend previsto utiliza Cranelift.
   - `pyzen-sema`: tipos estáticos, ámbitos, lectura verificada de globales, mutación de listas por índice, asignación definida y análisis de retornos.
   - `pyzen-ir`: representación intermedia CFG monomórfica, traducción desde el AST tipado, optimizador conservador (`OptLevel::None` / `OptLevel::Speed`: propagación/plegado de constantes consciente de trampas, simplificación algebraica, CSE local, simplificación de CFG y DCE pura), impresor textual y verificador interno (`E4001`–`E4003`).
   - `pyzen-codegen`: backend Cranelift (`0.121.2`) completo con soporte `O0`/`O1` y enlazador de ejecutables nativos autónomos (`E5001`–`E5003`).
-  - `pyzen-runtime`: biblioteca estática (`libpyzen_runtime.a`) con arena segura de handles de 64 bits (`E6004`), cadenas, listas (`E6003`), tuplas, `range`, E/S (`E6005`) y diagnósticos de ejecución `E6001`–`E6005`.
+  - `pyzen-runtime`: biblioteca estática (`libpyzen_runtime.a`) con arena segura de handles de 64 bits (`E6004`), biblioteca estándar completa (cadenas UTF-8, listas dinámicas, tuplas, `range`, matemáticas, aserciones `E6006`, parsing `E6007` y archivos/consola `E6005`) y diagnósticos de ejecución `E6001`–`E6007`.
   - `pyzen-cli`: ejecutable de terminal `pyzen` (`--version`, `check`, `build`, `run`, `new`, `test`, `clean`, `doctor`) con soporte `pyzen.toml`, `--emit-ir`, `-O0`/`-O1` y diagnósticos en texto, ANSI o JSON.
 - Sistema de pruebas unitarias y de conformidad, scripts reproducibles e integración continua.
 
@@ -116,6 +116,7 @@ scripts/                   Build y comprobaciones reproducibles
 
 - [Especificación del lenguaje](docs/language-spec.md)
 - [Guía de la CLI `pyzen`](docs/cli.md)
+- [Biblioteca estándar](docs/stdlib.md)
 - [Gramática formal](docs/grammar.md)
 - [Sistema de tipos](docs/type-system.md)
 - [Arquitectura del compilador](docs/compiler-architecture.md)
@@ -133,6 +134,7 @@ scripts/                   Build y comprobaciones reproducibles
 - [Revisión de la Fase 8 (Runtime y ejecutables nativos)](docs/phase-8-review.md)
 - [Revisión de la Fase 9 (Optimizaciones conservadoras O0/O1)](docs/phase-9-review.md)
 - [Revisión de la Fase 10 (CLI `pyzen` — Hito D)](docs/phase-10-review.md)
+- [Revisión de la Fase 11 (Biblioteca estándar nativa)](docs/phase-11-review.md)
 - [Technical Overview (English)](docs/TECHNICAL_OVERVIEW_EN.md)
 - [Estrategia Open Source y difusión técnica](docs/OPEN_SOURCE_STRATEGY_AND_OUTREACH.md)
 

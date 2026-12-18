@@ -3,8 +3,8 @@
 use std::fmt::{self, Write as _};
 
 use crate::ir::{
-    ConstValue, FuncId, GlobalId, InstKind, IrBinOp, IrBuiltin, IrCmpDomain, IrCmpOp, IrFunction,
-    IrModule, IrUnaryOp, LocalId, TempId, Terminator,
+    ConstValue, FuncId, GlobalId, InstKind, IrBinOp, IrCmpDomain, IrCmpOp, IrFunction, IrModule,
+    IrUnaryOp, LocalId, TempId, Terminator,
 };
 
 /// Formats an [`IrModule`] into human-readable textual IR.
@@ -229,21 +229,7 @@ fn fmt_inst(f: &mut fmt::Formatter<'_>, kind: &InstKind, func: &IrFunction) -> f
         }
         InstKind::CallBuiltin { dst, builtin, args } => {
             fmt_temp_def(f, *dst, func)?;
-            let bname = match builtin {
-                IrBuiltin::PrintInt => "print.int",
-                IrBuiltin::PrintFloat => "print.float",
-                IrBuiltin::PrintBool => "print.bool",
-                IrBuiltin::PrintStr => "print.str",
-                IrBuiltin::LenStr => "len.str",
-                IrBuiltin::LenList => "len.list",
-                IrBuiltin::LenTuple => "len.tuple",
-                IrBuiltin::IntFromFloat => "int_from_float",
-                IrBuiltin::FloatFromInt => "float_from_int",
-                IrBuiltin::StrFromInt => "str_from_int",
-                IrBuiltin::StrFromFloat => "str_from_float",
-                IrBuiltin::StrFromBool => "str_from_bool",
-                IrBuiltin::Input => "input",
-            };
+            let bname = builtin.mnemonic();
             write!(f, "call_builtin @{bname}({})", fmt_temp_list(args))
         }
     }

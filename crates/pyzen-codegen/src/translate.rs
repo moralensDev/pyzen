@@ -861,15 +861,214 @@ impl BlockTranslator<'_, '_> {
                             .call(fref, &[temps[&args[0]], s_start, s_end]);
                         self.builder.inst_results(call)[0]
                     }
-                    IrBuiltin::Input => {
-                        let fref = self.rt_ref_map[&RuntimeSymbol::Input];
-                        let call = self.builder.ins().call(fref, &[s_start, s_end]);
-                        self.builder.inst_results(call)[0]
+                    IrBuiltin::Input => self.call_rt_ret(RuntimeSymbol::Input, &[s_start, s_end]),
+                    IrBuiltin::EprintInt => {
+                        self.call_rt_void(RuntimeSymbol::EprintInt, &[temps[&args[0]]])
+                    }
+                    IrBuiltin::EprintFloat => {
+                        self.call_rt_void(RuntimeSymbol::EprintFloat, &[temps[&args[0]]])
+                    }
+                    IrBuiltin::EprintBool => {
+                        self.call_rt_void(RuntimeSymbol::EprintBool, &[temps[&args[0]]])
+                    }
+                    IrBuiltin::EprintStr => {
+                        self.call_rt_void(RuntimeSymbol::EprintStr, &[temps[&args[0]]])
+                    }
+                    IrBuiltin::ParseInt => self
+                        .call_rt_ret(RuntimeSymbol::ParseInt, &[temps[&args[0]], s_start, s_end]),
+                    IrBuiltin::ParseFloat => self.call_rt_ret(
+                        RuntimeSymbol::ParseFloat,
+                        &[temps[&args[0]], s_start, s_end],
+                    ),
+                    IrBuiltin::Ord => {
+                        self.call_rt_ret(RuntimeSymbol::Ord, &[temps[&args[0]], s_start, s_end])
+                    }
+                    IrBuiltin::Chr => {
+                        self.call_rt_ret(RuntimeSymbol::Chr, &[temps[&args[0]], s_start, s_end])
+                    }
+                    IrBuiltin::StrTrim => {
+                        self.call_rt_ret(RuntimeSymbol::StrTrim, &[temps[&args[0]], s_start, s_end])
+                    }
+                    IrBuiltin::StrUpper => self
+                        .call_rt_ret(RuntimeSymbol::StrUpper, &[temps[&args[0]], s_start, s_end]),
+                    IrBuiltin::StrLower => self
+                        .call_rt_ret(RuntimeSymbol::StrLower, &[temps[&args[0]], s_start, s_end]),
+                    IrBuiltin::StrStartsWith => self.call_rt_ret(
+                        RuntimeSymbol::StrStartsWith,
+                        &[temps[&args[0]], temps[&args[1]]],
+                    ),
+                    IrBuiltin::StrEndsWith => self.call_rt_ret(
+                        RuntimeSymbol::StrEndsWith,
+                        &[temps[&args[0]], temps[&args[1]]],
+                    ),
+                    IrBuiltin::StrContains => self.call_rt_ret(
+                        RuntimeSymbol::StrContains,
+                        &[temps[&args[0]], temps[&args[1]]],
+                    ),
+                    IrBuiltin::StrFind => self
+                        .call_rt_ret(RuntimeSymbol::StrFind, &[temps[&args[0]], temps[&args[1]]]),
+                    IrBuiltin::StrReplace => self.call_rt_ret(
+                        RuntimeSymbol::StrReplace,
+                        &[
+                            temps[&args[0]],
+                            temps[&args[1]],
+                            temps[&args[2]],
+                            s_start,
+                            s_end,
+                        ],
+                    ),
+                    IrBuiltin::StrSlice => self.call_rt_ret(
+                        RuntimeSymbol::StrSlice,
+                        &[
+                            temps[&args[0]],
+                            temps[&args[1]],
+                            temps[&args[2]],
+                            s_start,
+                            s_end,
+                        ],
+                    ),
+                    IrBuiltin::StrSplit => self.call_rt_ret(
+                        RuntimeSymbol::StrSplit,
+                        &[temps[&args[0]], temps[&args[1]], s_start, s_end],
+                    ),
+                    IrBuiltin::StrJoin => self.call_rt_ret(
+                        RuntimeSymbol::StrJoin,
+                        &[temps[&args[0]], temps[&args[1]], s_start, s_end],
+                    ),
+                    IrBuiltin::ListPush => {
+                        let val_ty = self.func.temps[args[1].0 as usize].clone();
+                        let bits = self.pack_to_u64_bits(temps[&args[1]], &val_ty);
+                        self.call_rt_void(
+                            RuntimeSymbol::ListPush,
+                            &[temps[&args[0]], bits, s_start, s_end],
+                        )
+                    }
+                    IrBuiltin::ListPop => {
+                        let bits = self.call_rt_ret(
+                            RuntimeSymbol::ListPop,
+                            &[temps[&args[0]], s_start, s_end],
+                        );
+                        let dst_ty = self.func.temps[dst.0 as usize].clone();
+                        self.unpack_from_u64_bits(bits, &dst_ty)
+                    }
+                    IrBuiltin::ListConcat => self.call_rt_ret(
+                        RuntimeSymbol::ListConcat,
+                        &[temps[&args[0]], temps[&args[1]], s_start, s_end],
+                    ),
+                    IrBuiltin::ListSlice => self.call_rt_ret(
+                        RuntimeSymbol::ListSlice,
+                        &[
+                            temps[&args[0]],
+                            temps[&args[1]],
+                            temps[&args[2]],
+                            s_start,
+                            s_end,
+                        ],
+                    ),
+                    IrBuiltin::TupleToList => self.call_rt_ret(
+                        RuntimeSymbol::TupleToList,
+                        &[temps[&args[0]], s_start, s_end],
+                    ),
+                    IrBuiltin::AbsInt => {
+                        self.call_rt_ret(RuntimeSymbol::AbsInt, &[temps[&args[0]], s_start, s_end])
+                    }
+                    IrBuiltin::AbsFloat => self.builder.ins().fabs(temps[&args[0]]),
+                    IrBuiltin::MinInt => {
+                        let a = temps[&args[0]];
+                        let b = temps[&args[1]];
+                        let lt = self.builder.ins().icmp(IntCC::SignedLessThan, a, b);
+                        self.builder.ins().select(lt, a, b)
+                    }
+                    IrBuiltin::MaxInt => {
+                        let a = temps[&args[0]];
+                        let b = temps[&args[1]];
+                        let gt = self.builder.ins().icmp(IntCC::SignedGreaterThan, a, b);
+                        self.builder.ins().select(gt, a, b)
+                    }
+                    IrBuiltin::MinFloat => self
+                        .call_rt_ret(RuntimeSymbol::MinFloat, &[temps[&args[0]], temps[&args[1]]]),
+                    IrBuiltin::MaxFloat => self
+                        .call_rt_ret(RuntimeSymbol::MaxFloat, &[temps[&args[0]], temps[&args[1]]]),
+                    IrBuiltin::SumInt => {
+                        self.call_rt_ret(RuntimeSymbol::SumInt, &[temps[&args[0]], s_start, s_end])
+                    }
+                    IrBuiltin::SumFloat => {
+                        self.call_rt_ret(RuntimeSymbol::SumFloat, &[temps[&args[0]]])
+                    }
+                    IrBuiltin::PowInt => self.call_rt_ret(
+                        RuntimeSymbol::PowInt,
+                        &[temps[&args[0]], temps[&args[1]], s_start, s_end],
+                    ),
+                    IrBuiltin::PowFloat => self
+                        .call_rt_ret(RuntimeSymbol::PowFloat, &[temps[&args[0]], temps[&args[1]]]),
+                    IrBuiltin::Sqrt => {
+                        self.call_rt_ret(RuntimeSymbol::Sqrt, &[temps[&args[0]], s_start, s_end])
+                    }
+                    IrBuiltin::Floor => {
+                        self.call_rt_ret(RuntimeSymbol::Floor, &[temps[&args[0]], s_start, s_end])
+                    }
+                    IrBuiltin::Ceil => {
+                        self.call_rt_ret(RuntimeSymbol::Ceil, &[temps[&args[0]], s_start, s_end])
+                    }
+                    IrBuiltin::Round => {
+                        self.call_rt_ret(RuntimeSymbol::Round, &[temps[&args[0]], s_start, s_end])
+                    }
+                    IrBuiltin::ClampInt => self.call_rt_ret(
+                        RuntimeSymbol::ClampInt,
+                        &[
+                            temps[&args[0]],
+                            temps[&args[1]],
+                            temps[&args[2]],
+                            s_start,
+                            s_end,
+                        ],
+                    ),
+                    IrBuiltin::ClampFloat => self.call_rt_ret(
+                        RuntimeSymbol::ClampFloat,
+                        &[
+                            temps[&args[0]],
+                            temps[&args[1]],
+                            temps[&args[2]],
+                            s_start,
+                            s_end,
+                        ],
+                    ),
+                    IrBuiltin::AssertTrue => self.call_rt_void(
+                        RuntimeSymbol::AssertTrue,
+                        &[temps[&args[0]], temps[&args[1]], s_start, s_end],
+                    ),
+                    IrBuiltin::Panic => {
+                        self.call_rt_void(RuntimeSymbol::Panic, &[temps[&args[0]], s_start, s_end])
+                    }
+                    IrBuiltin::ReadFile => self
+                        .call_rt_ret(RuntimeSymbol::ReadFile, &[temps[&args[0]], s_start, s_end]),
+                    IrBuiltin::WriteFile => self.call_rt_void(
+                        RuntimeSymbol::WriteFile,
+                        &[temps[&args[0]], temps[&args[1]], s_start, s_end],
+                    ),
+                    IrBuiltin::AppendFile => self.call_rt_void(
+                        RuntimeSymbol::AppendFile,
+                        &[temps[&args[0]], temps[&args[1]], s_start, s_end],
+                    ),
+                    IrBuiltin::FileExists => {
+                        self.call_rt_ret(RuntimeSymbol::FileExists, &[temps[&args[0]]])
                     }
                 };
                 temps.insert(*dst, val);
             }
         }
+    }
+
+    fn call_rt_ret(&mut self, sym: RuntimeSymbol, call_args: &[Value]) -> Value {
+        let fref = self.rt_ref_map[&sym];
+        let call = self.builder.ins().call(fref, call_args);
+        self.builder.inst_results(call)[0]
+    }
+
+    fn call_rt_void(&mut self, sym: RuntimeSymbol, call_args: &[Value]) -> Value {
+        let fref = self.rt_ref_map[&sym];
+        self.builder.ins().call(fref, call_args);
+        self.builder.ins().iconst(types::I8, 0)
     }
 
     fn pack_to_u64_bits(&mut self, val: Value, ty: &IrType) -> Value {

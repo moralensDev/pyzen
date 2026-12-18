@@ -689,55 +689,107 @@ impl<'a> Verifier<'a> {
             .map(|a| self.use_temp(func, *a, defined_in_block, span))
             .collect();
 
+        let op_name = builtin.mnemonic();
         match builtin {
             IrBuiltin::Input => {
-                self.expect_arity(args.len(), 0, "input", span);
+                self.expect_arity(args.len(), 0, op_name, span);
                 IrType::Str
             }
-            IrBuiltin::PrintInt => {
-                self.expect_arity(args.len(), 1, "print.int", span);
-                if let Some(Some(ty)) = arg_tys.first() {
-                    self.expect_eq_ty(ty, &IrType::Int, "print.int", span);
-                }
+            IrBuiltin::PrintInt | IrBuiltin::EprintInt => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Int], op_name, span);
                 IrType::Unit
             }
-            IrBuiltin::PrintFloat => {
-                self.expect_arity(args.len(), 1, "print.float", span);
-                if let Some(Some(ty)) = arg_tys.first() {
-                    self.expect_eq_ty(ty, &IrType::Float, "print.float", span);
-                }
+            IrBuiltin::PrintFloat | IrBuiltin::EprintFloat => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Float], op_name, span);
                 IrType::Unit
             }
-            IrBuiltin::PrintBool => {
-                self.expect_arity(args.len(), 1, "print.bool", span);
-                if let Some(Some(ty)) = arg_tys.first() {
-                    self.expect_eq_ty(ty, &IrType::Bool, "print.bool", span);
-                }
+            IrBuiltin::PrintBool | IrBuiltin::EprintBool => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Bool], op_name, span);
                 IrType::Unit
             }
-            IrBuiltin::PrintStr => {
-                self.expect_arity(args.len(), 1, "print.str", span);
-                if let Some(Some(ty)) = arg_tys.first() {
-                    self.expect_eq_ty(ty, &IrType::Str, "print.str", span);
-                }
+            IrBuiltin::PrintStr | IrBuiltin::EprintStr | IrBuiltin::Panic => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Str], op_name, span);
                 IrType::Unit
             }
-            IrBuiltin::LenStr => {
-                self.expect_arity(args.len(), 1, "len.str", span);
-                if let Some(Some(ty)) = arg_tys.first() {
-                    self.expect_eq_ty(ty, &IrType::Str, "len.str", span);
-                }
+            IrBuiltin::LenStr | IrBuiltin::ParseInt | IrBuiltin::Ord => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Str], op_name, span);
                 IrType::Int
             }
+            IrBuiltin::ParseFloat => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Str], op_name, span);
+                IrType::Float
+            }
+            IrBuiltin::FileExists => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Str], op_name, span);
+                IrType::Bool
+            }
+            IrBuiltin::Chr | IrBuiltin::StrFromInt => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Int], op_name, span);
+                IrType::Str
+            }
+            IrBuiltin::StrTrim
+            | IrBuiltin::StrUpper
+            | IrBuiltin::StrLower
+            | IrBuiltin::ReadFile => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Str], op_name, span);
+                IrType::Str
+            }
+            IrBuiltin::StrStartsWith | IrBuiltin::StrEndsWith | IrBuiltin::StrContains => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Str, IrType::Str], op_name, span);
+                IrType::Bool
+            }
+            IrBuiltin::StrFind => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Str, IrType::Str], op_name, span);
+                IrType::Int
+            }
+            IrBuiltin::StrReplace => {
+                self.expect_fixed_builtin(
+                    &arg_tys,
+                    &[IrType::Str, IrType::Str, IrType::Str],
+                    op_name,
+                    span,
+                );
+                IrType::Str
+            }
+            IrBuiltin::StrSlice => {
+                self.expect_fixed_builtin(
+                    &arg_tys,
+                    &[IrType::Str, IrType::Int, IrType::Int],
+                    op_name,
+                    span,
+                );
+                IrType::Str
+            }
+            IrBuiltin::StrSplit => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Str, IrType::Str], op_name, span);
+                IrType::List(Box::new(IrType::Str))
+            }
+            IrBuiltin::StrJoin => {
+                self.expect_fixed_builtin(
+                    &arg_tys,
+                    &[IrType::List(Box::new(IrType::Str)), IrType::Str],
+                    op_name,
+                    span,
+                );
+                IrType::Str
+            }
+            IrBuiltin::WriteFile | IrBuiltin::AppendFile => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Str, IrType::Str], op_name, span);
+                IrType::Unit
+            }
+            IrBuiltin::AssertTrue => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Bool, IrType::Str], op_name, span);
+                IrType::Unit
+            }
             IrBuiltin::LenList => {
-                self.expect_arity(args.len(), 1, "len.list", span);
+                self.expect_arity(args.len(), 1, op_name, span);
                 if let Some(Some(ty)) = arg_tys.first()
                     && !matches!(ty, IrType::List(_))
                 {
                     self.diagnostics.push(
                         Diagnostic::error(
                             codes::E4002_IR_VERIFICATION_FAILED,
-                            format!("`len.list` requiere `list[T]`, recibió `{ty}`"),
+                            format!("`{op_name}` requiere `list[T]`, recibió `{ty}`"),
                         )
                         .with_label(span, "argumento inválido"),
                     );
@@ -745,54 +797,206 @@ impl<'a> Verifier<'a> {
                 IrType::Int
             }
             IrBuiltin::LenTuple => {
-                self.expect_arity(args.len(), 1, "len.tuple", span);
+                self.expect_arity(args.len(), 1, op_name, span);
                 if let Some(Some(ty)) = arg_tys.first()
                     && !matches!(ty, IrType::Tuple(_))
                 {
                     self.diagnostics.push(
                         Diagnostic::error(
                             codes::E4002_IR_VERIFICATION_FAILED,
-                            format!("`len.tuple` requiere `tuple[...]`, recibió `{ty}`"),
+                            format!("`{op_name}` requiere `tuple[...]`, recibió `{ty}`"),
                         )
                         .with_label(span, "argumento inválido"),
                     );
                 }
                 IrType::Int
             }
-            IrBuiltin::IntFromFloat => {
-                self.expect_arity(args.len(), 1, "int_from_float", span);
-                if let Some(Some(ty)) = arg_tys.first() {
-                    self.expect_eq_ty(ty, &IrType::Float, "int_from_float", span);
+            IrBuiltin::ListPush => {
+                self.expect_arity(args.len(), 2, op_name, span);
+                if let (Some(Some(l_ty)), Some(Some(v_ty))) = (arg_tys.first(), arg_tys.get(1)) {
+                    match l_ty {
+                        IrType::List(elem) => self.expect_eq_ty(v_ty, elem, op_name, span),
+                        other => self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E4002_IR_VERIFICATION_FAILED,
+                                format!("`{op_name}` requiere `list[T]`, recibió `{other}`"),
+                            )
+                            .with_label(span, "argumento inválido"),
+                        ),
+                    }
                 }
+                IrType::Unit
+            }
+            IrBuiltin::ListPop => {
+                self.expect_arity(args.len(), 1, op_name, span);
+                match arg_tys.first().and_then(|t| *t) {
+                    Some(IrType::List(elem)) => (**elem).clone(),
+                    Some(other) => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E4002_IR_VERIFICATION_FAILED,
+                                format!("`{op_name}` requiere `list[T]`, recibió `{other}`"),
+                            )
+                            .with_label(span, "argumento inválido"),
+                        );
+                        IrType::Unit
+                    }
+                    None => IrType::Unit,
+                }
+            }
+            IrBuiltin::ListConcat => {
+                self.expect_arity(args.len(), 2, op_name, span);
+                match (
+                    arg_tys.first().and_then(|t| *t),
+                    arg_tys.get(1).and_then(|t| *t),
+                ) {
+                    (Some(a @ IrType::List(_)), Some(b)) => {
+                        self.expect_eq_ty(b, a, op_name, span);
+                        a.clone()
+                    }
+                    (Some(other), _) => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E4002_IR_VERIFICATION_FAILED,
+                                format!("`{op_name}` requiere `list[T]`, recibió `{other}`"),
+                            )
+                            .with_label(span, "argumento inválido"),
+                        );
+                        IrType::Unit
+                    }
+                    _ => IrType::Unit,
+                }
+            }
+            IrBuiltin::ListSlice => {
+                self.expect_arity(args.len(), 3, op_name, span);
+                if let Some(Some(t1)) = arg_tys.get(1) {
+                    self.expect_eq_ty(t1, &IrType::Int, op_name, span);
+                }
+                if let Some(Some(t2)) = arg_tys.get(2) {
+                    self.expect_eq_ty(t2, &IrType::Int, op_name, span);
+                }
+                match arg_tys.first().and_then(|t| *t) {
+                    Some(l @ IrType::List(_)) => l.clone(),
+                    Some(other) => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E4002_IR_VERIFICATION_FAILED,
+                                format!("`{op_name}` requiere `list[T]`, recibió `{other}`"),
+                            )
+                            .with_label(span, "argumento inválido"),
+                        );
+                        IrType::Unit
+                    }
+                    None => IrType::Unit,
+                }
+            }
+            IrBuiltin::TupleToList => {
+                self.expect_arity(args.len(), 1, op_name, span);
+                match arg_tys.first().and_then(|t| *t) {
+                    Some(IrType::Tuple(elems)) if !elems.is_empty() => {
+                        let first = &elems[0];
+                        for e in elems.iter().skip(1) {
+                            self.expect_eq_ty(e, first, op_name, span);
+                        }
+                        IrType::List(Box::new(first.clone()))
+                    }
+                    Some(other) => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E4002_IR_VERIFICATION_FAILED,
+                                format!(
+                                    "`{op_name}` requiere tupla homogénea no vacía, recibió `{other}`"
+                                ),
+                            )
+                            .with_label(span, "argumento inválido"),
+                        );
+                        IrType::Unit
+                    }
+                    None => IrType::Unit,
+                }
+            }
+            IrBuiltin::IntFromFloat | IrBuiltin::Floor | IrBuiltin::Ceil | IrBuiltin::Round => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Float], op_name, span);
                 IrType::Int
             }
             IrBuiltin::FloatFromInt => {
-                self.expect_arity(args.len(), 1, "float_from_int", span);
-                if let Some(Some(ty)) = arg_tys.first() {
-                    self.expect_eq_ty(ty, &IrType::Int, "float_from_int", span);
-                }
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Int], op_name, span);
                 IrType::Float
             }
-            IrBuiltin::StrFromInt => {
-                self.expect_arity(args.len(), 1, "str_from_int", span);
-                if let Some(Some(ty)) = arg_tys.first() {
-                    self.expect_eq_ty(ty, &IrType::Int, "str_from_int", span);
-                }
-                IrType::Str
-            }
             IrBuiltin::StrFromFloat => {
-                self.expect_arity(args.len(), 1, "str_from_float", span);
-                if let Some(Some(ty)) = arg_tys.first() {
-                    self.expect_eq_ty(ty, &IrType::Float, "str_from_float", span);
-                }
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Float], op_name, span);
                 IrType::Str
             }
             IrBuiltin::StrFromBool => {
-                self.expect_arity(args.len(), 1, "str_from_bool", span);
-                if let Some(Some(ty)) = arg_tys.first() {
-                    self.expect_eq_ty(ty, &IrType::Bool, "str_from_bool", span);
-                }
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Bool], op_name, span);
                 IrType::Str
+            }
+            IrBuiltin::AbsInt => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Int], op_name, span);
+                IrType::Int
+            }
+            IrBuiltin::AbsFloat | IrBuiltin::Sqrt => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Float], op_name, span);
+                IrType::Float
+            }
+            IrBuiltin::MinInt | IrBuiltin::MaxInt | IrBuiltin::PowInt => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Int, IrType::Int], op_name, span);
+                IrType::Int
+            }
+            IrBuiltin::MinFloat | IrBuiltin::MaxFloat | IrBuiltin::PowFloat => {
+                self.expect_fixed_builtin(&arg_tys, &[IrType::Float, IrType::Float], op_name, span);
+                IrType::Float
+            }
+            IrBuiltin::SumInt => {
+                self.expect_fixed_builtin(
+                    &arg_tys,
+                    &[IrType::List(Box::new(IrType::Int))],
+                    op_name,
+                    span,
+                );
+                IrType::Int
+            }
+            IrBuiltin::SumFloat => {
+                self.expect_fixed_builtin(
+                    &arg_tys,
+                    &[IrType::List(Box::new(IrType::Float))],
+                    op_name,
+                    span,
+                );
+                IrType::Float
+            }
+            IrBuiltin::ClampInt => {
+                self.expect_fixed_builtin(
+                    &arg_tys,
+                    &[IrType::Int, IrType::Int, IrType::Int],
+                    op_name,
+                    span,
+                );
+                IrType::Int
+            }
+            IrBuiltin::ClampFloat => {
+                self.expect_fixed_builtin(
+                    &arg_tys,
+                    &[IrType::Float, IrType::Float, IrType::Float],
+                    op_name,
+                    span,
+                );
+                IrType::Float
+            }
+        }
+    }
+
+    fn expect_fixed_builtin(
+        &mut self,
+        arg_tys: &[Option<&IrType>],
+        expected: &[IrType],
+        op: &str,
+        span: Span,
+    ) {
+        self.expect_arity(arg_tys.len(), expected.len(), op, span);
+        for (actual_opt, exp) in arg_tys.iter().zip(expected.iter()) {
+            if let Some(actual) = actual_opt {
+                self.expect_eq_ty(actual, exp, op, span);
             }
         }
     }

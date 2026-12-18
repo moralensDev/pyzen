@@ -98,11 +98,13 @@ pub struct VarSymbol {
     pub decl_span: Span,
 }
 
-/// Builtin functions recognized in the default module/function environment.
+/// Builtin and Phase 11 standard-library functions recognized in the default environment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Builtin {
     /// `print(x)`
     Print,
+    /// `eprint(x)`
+    Eprint,
     /// `len(x)`
     Len,
     /// `range(stop)` / `range(start, stop)` / `range(start, stop, step)`
@@ -117,14 +119,91 @@ pub enum Builtin {
     Input,
     /// `bool(...)` (recognized so calls report `E0307` unsupported conversion)
     Bool,
+    /// `parse_int(s: str) -> int`
+    ParseInt,
+    /// `parse_float(s: str) -> float`
+    ParseFloat,
+    /// `ord(c: str) -> int`
+    Ord,
+    /// `chr(code: int) -> str`
+    Chr,
+    /// `str_trim(s: str) -> str`
+    StrTrim,
+    /// `str_upper(s: str) -> str`
+    StrUpper,
+    /// `str_lower(s: str) -> str`
+    StrLower,
+    /// `str_starts_with(s: str, prefix: str) -> bool`
+    StrStartsWith,
+    /// `str_ends_with(s: str, suffix: str) -> bool`
+    StrEndsWith,
+    /// `str_contains(s: str, sub: str) -> bool`
+    StrContains,
+    /// `str_find(s: str, sub: str) -> int`
+    StrFind,
+    /// `str_replace(s: str, old: str, new: str) -> str`
+    StrReplace,
+    /// `str_slice(s: str, start: int, end: int) -> str`
+    StrSlice,
+    /// `str_split(s: str, sep: str) -> list[str]`
+    StrSplit,
+    /// `str_join(parts: list[str], sep: str) -> str`
+    StrJoin,
+    /// `list_push(xs: list[T], value: T) -> None`
+    ListPush,
+    /// `list_pop(xs: list[T]) -> T`
+    ListPop,
+    /// `list_concat(a: list[T], b: list[T]) -> list[T]`
+    ListConcat,
+    /// `list_slice(xs: list[T], start: int, end: int) -> list[T]`
+    ListSlice,
+    /// `tuple_to_list(t: tuple[T, ...]) -> list[T]`
+    TupleToList,
+    /// `abs(x: int | float) -> int | float`
+    Abs,
+    /// `min(a: T, b: T) -> T` (`T` in `{int, float}`)
+    Min,
+    /// `max(a: T, b: T) -> T` (`T` in `{int, float}`)
+    Max,
+    /// `sum(xs: list[int] | list[float]) -> int | float`
+    Sum,
+    /// `pow_int(base: int, exp: int) -> int`
+    PowInt,
+    /// `pow_float(base: float, exp: float) -> float`
+    PowFloat,
+    /// `sqrt(x: float) -> float`
+    Sqrt,
+    /// `floor(x: float) -> int`
+    Floor,
+    /// `ceil(x: float) -> int`
+    Ceil,
+    /// `round(x: float) -> int`
+    Round,
+    /// `clamp_int(val: int, lo: int, hi: int) -> int`
+    ClampInt,
+    /// `clamp_float(val: float, lo: float, hi: float) -> float`
+    ClampFloat,
+    /// `assert_true(cond: bool, msg: str) -> None`
+    AssertTrue,
+    /// `panic(msg: str) -> None`
+    Panic,
+    /// `read_file(path: str) -> str`
+    ReadFile,
+    /// `write_file(path: str, content: str) -> None`
+    WriteFile,
+    /// `append_file(path: str, content: str) -> None`
+    AppendFile,
+    /// `file_exists(path: str) -> bool`
+    FileExists,
 }
 
 impl Builtin {
-    /// Looks up a builtin by identifier name.
+    /// Looks up a builtin or standard-library function by identifier name.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "print" => Some(Self::Print),
+            "eprint" => Some(Self::Eprint),
             "len" => Some(Self::Len),
             "range" => Some(Self::Range),
             "int" => Some(Self::Int),
@@ -132,7 +211,99 @@ impl Builtin {
             "str" => Some(Self::Str),
             "input" => Some(Self::Input),
             "bool" => Some(Self::Bool),
+            "parse_int" => Some(Self::ParseInt),
+            "parse_float" => Some(Self::ParseFloat),
+            "ord" => Some(Self::Ord),
+            "chr" => Some(Self::Chr),
+            "str_trim" => Some(Self::StrTrim),
+            "str_upper" => Some(Self::StrUpper),
+            "str_lower" => Some(Self::StrLower),
+            "str_starts_with" => Some(Self::StrStartsWith),
+            "str_ends_with" => Some(Self::StrEndsWith),
+            "str_contains" => Some(Self::StrContains),
+            "str_find" => Some(Self::StrFind),
+            "str_replace" => Some(Self::StrReplace),
+            "str_slice" => Some(Self::StrSlice),
+            "str_split" => Some(Self::StrSplit),
+            "str_join" => Some(Self::StrJoin),
+            "list_push" => Some(Self::ListPush),
+            "list_pop" => Some(Self::ListPop),
+            "list_concat" => Some(Self::ListConcat),
+            "list_slice" => Some(Self::ListSlice),
+            "tuple_to_list" => Some(Self::TupleToList),
+            "abs" => Some(Self::Abs),
+            "min" => Some(Self::Min),
+            "max" => Some(Self::Max),
+            "sum" => Some(Self::Sum),
+            "pow_int" => Some(Self::PowInt),
+            "pow_float" => Some(Self::PowFloat),
+            "sqrt" => Some(Self::Sqrt),
+            "floor" => Some(Self::Floor),
+            "ceil" => Some(Self::Ceil),
+            "round" => Some(Self::Round),
+            "clamp_int" => Some(Self::ClampInt),
+            "clamp_float" => Some(Self::ClampFloat),
+            "assert_true" => Some(Self::AssertTrue),
+            "panic" => Some(Self::Panic),
+            "read_file" => Some(Self::ReadFile),
+            "write_file" => Some(Self::WriteFile),
+            "append_file" => Some(Self::AppendFile),
+            "file_exists" => Some(Self::FileExists),
             _ => None,
+        }
+    }
+
+    /// Canonical user-facing spelling of this builtin function.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Print => "print",
+            Self::Eprint => "eprint",
+            Self::Len => "len",
+            Self::Range => "range",
+            Self::Int => "int",
+            Self::Float => "float",
+            Self::Str => "str",
+            Self::Input => "input",
+            Self::Bool => "bool",
+            Self::ParseInt => "parse_int",
+            Self::ParseFloat => "parse_float",
+            Self::Ord => "ord",
+            Self::Chr => "chr",
+            Self::StrTrim => "str_trim",
+            Self::StrUpper => "str_upper",
+            Self::StrLower => "str_lower",
+            Self::StrStartsWith => "str_starts_with",
+            Self::StrEndsWith => "str_ends_with",
+            Self::StrContains => "str_contains",
+            Self::StrFind => "str_find",
+            Self::StrReplace => "str_replace",
+            Self::StrSlice => "str_slice",
+            Self::StrSplit => "str_split",
+            Self::StrJoin => "str_join",
+            Self::ListPush => "list_push",
+            Self::ListPop => "list_pop",
+            Self::ListConcat => "list_concat",
+            Self::ListSlice => "list_slice",
+            Self::TupleToList => "tuple_to_list",
+            Self::Abs => "abs",
+            Self::Min => "min",
+            Self::Max => "max",
+            Self::Sum => "sum",
+            Self::PowInt => "pow_int",
+            Self::PowFloat => "pow_float",
+            Self::Sqrt => "sqrt",
+            Self::Floor => "floor",
+            Self::Ceil => "ceil",
+            Self::Round => "round",
+            Self::ClampInt => "clamp_int",
+            Self::ClampFloat => "clamp_float",
+            Self::AssertTrue => "assert_true",
+            Self::Panic => "panic",
+            Self::ReadFile => "read_file",
+            Self::WriteFile => "write_file",
+            Self::AppendFile => "append_file",
+            Self::FileExists => "file_exists",
         }
     }
 }

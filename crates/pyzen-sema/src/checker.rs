@@ -1276,6 +1276,169 @@ impl Checker {
         call_span: Span,
         flow: &mut FlowState,
     ) -> Type {
+        // Fixed-signature Phase 11 standard-library functions (supports bidirectional `[]` typing).
+        match builtin {
+            Builtin::ParseInt
+            | Builtin::Ord
+            | Builtin::StrTrim
+            | Builtin::StrUpper
+            | Builtin::StrLower
+            | Builtin::ReadFile
+            | Builtin::FileExists
+            | Builtin::Panic
+            | Builtin::ParseFloat => {
+                let ret = match builtin {
+                    Builtin::ParseInt | Builtin::Ord => Type::Int,
+                    Builtin::ParseFloat => Type::Float,
+                    Builtin::FileExists => Type::Bool,
+                    Builtin::Panic => Type::None,
+                    _ => Type::Str,
+                };
+                return self.check_fixed_builtin(
+                    builtin.as_str(),
+                    args,
+                    call_span,
+                    &[Type::Str],
+                    ret,
+                    flow,
+                );
+            }
+            Builtin::Chr => {
+                return self.check_fixed_builtin(
+                    "chr",
+                    args,
+                    call_span,
+                    &[Type::Int],
+                    Type::Str,
+                    flow,
+                );
+            }
+            Builtin::StrStartsWith
+            | Builtin::StrEndsWith
+            | Builtin::StrContains
+            | Builtin::StrFind
+            | Builtin::StrSplit
+            | Builtin::WriteFile
+            | Builtin::AppendFile => {
+                let ret = match builtin {
+                    Builtin::StrFind => Type::Int,
+                    Builtin::StrSplit => Type::List(Box::new(Type::Str)),
+                    Builtin::WriteFile | Builtin::AppendFile => Type::None,
+                    _ => Type::Bool,
+                };
+                return self.check_fixed_builtin(
+                    builtin.as_str(),
+                    args,
+                    call_span,
+                    &[Type::Str, Type::Str],
+                    ret,
+                    flow,
+                );
+            }
+            Builtin::StrReplace => {
+                return self.check_fixed_builtin(
+                    "str_replace",
+                    args,
+                    call_span,
+                    &[Type::Str, Type::Str, Type::Str],
+                    Type::Str,
+                    flow,
+                );
+            }
+            Builtin::StrSlice => {
+                return self.check_fixed_builtin(
+                    "str_slice",
+                    args,
+                    call_span,
+                    &[Type::Str, Type::Int, Type::Int],
+                    Type::Str,
+                    flow,
+                );
+            }
+            Builtin::StrJoin => {
+                return self.check_fixed_builtin(
+                    "str_join",
+                    args,
+                    call_span,
+                    &[Type::List(Box::new(Type::Str)), Type::Str],
+                    Type::Str,
+                    flow,
+                );
+            }
+            Builtin::PowInt => {
+                return self.check_fixed_builtin(
+                    "pow_int",
+                    args,
+                    call_span,
+                    &[Type::Int, Type::Int],
+                    Type::Int,
+                    flow,
+                );
+            }
+            Builtin::PowFloat => {
+                return self.check_fixed_builtin(
+                    "pow_float",
+                    args,
+                    call_span,
+                    &[Type::Float, Type::Float],
+                    Type::Float,
+                    flow,
+                );
+            }
+            Builtin::Sqrt | Builtin::Floor | Builtin::Ceil | Builtin::Round => {
+                let ret = if builtin == Builtin::Sqrt {
+                    Type::Float
+                } else {
+                    Type::Int
+                };
+                return self.check_fixed_builtin(
+                    builtin.as_str(),
+                    args,
+                    call_span,
+                    &[Type::Float],
+                    ret,
+                    flow,
+                );
+            }
+            Builtin::ClampInt => {
+                return self.check_fixed_builtin(
+                    "clamp_int",
+                    args,
+                    call_span,
+                    &[Type::Int, Type::Int, Type::Int],
+                    Type::Int,
+                    flow,
+                );
+            }
+            Builtin::ClampFloat => {
+                return self.check_fixed_builtin(
+                    "clamp_float",
+                    args,
+                    call_span,
+                    &[Type::Float, Type::Float, Type::Float],
+                    Type::Float,
+                    flow,
+                );
+            }
+            Builtin::AssertTrue => {
+                return self.check_fixed_builtin(
+                    "assert_true",
+                    args,
+                    call_span,
+                    &[Type::Bool, Type::Str],
+                    Type::None,
+                    flow,
+                );
+            }
+            Builtin::ListConcat => {
+                return self.check_list_concat_call(args, call_span, flow);
+            }
+            Builtin::ListPush => {
+                return self.check_list_push_call(args, call_span, flow);
+            }
+            _ => {}
+        }
+
         let arg_types: Vec<Type> = args
             .iter()
             .map(|arg| self.check_expr(arg, None, flow))
@@ -1306,13 +1469,14 @@ impl Checker {
                 Type::Str
             }
 
-            Builtin::Print => {
+            Builtin::Print | Builtin::Eprint => {
+                let fn_name = builtin.as_str();
                 if args.len() != 1 {
                     self.diagnostics.push(
                         Diagnostic::error(
                             codes::E0309_WRONG_ARITY,
                             format!(
-                                "`print` espera exactamente 1 argumento en Pyzen 0.1, recibió {}",
+                                "`{fn_name}` espera exactamente 1 argumento en Pyzen 0.1, recibió {}",
                                 args.len()
                             ),
                         )
@@ -1327,7 +1491,7 @@ impl Checker {
                     self.diagnostics.push(
                         Diagnostic::error(
                             codes::E0302_TYPE_MISMATCH_ARGUMENT,
-                            format!("`print` no admite argumentos de tipo `{ty}` en Pyzen 0.1"),
+                            format!("`{fn_name}` no admite argumentos de tipo `{ty}` en Pyzen 0.1"),
                         )
                         .with_label(
                             args[0].span,
@@ -1480,6 +1644,343 @@ impl Checker {
                     );
                 }
                 Type::Str
+            }
+
+            Builtin::ListPop => {
+                if args.len() != 1 {
+                    self.emit_arity_error("list_pop", 1, args.len(), call_span);
+                    return Type::Error;
+                }
+                match &arg_types[0] {
+                    Type::List(inner) => (**inner).clone(),
+                    ty if ty.contains_error() => Type::Error,
+                    ty => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                                format!("`list_pop` requiere `list[T]`, se recibió `{ty}`"),
+                            )
+                            .with_label(args[0].span, "se esperaba una lista"),
+                        );
+                        Type::Error
+                    }
+                }
+            }
+
+            Builtin::ListSlice => {
+                if args.len() != 3 {
+                    self.emit_arity_error("list_slice", 3, args.len(), call_span);
+                    return Type::Error;
+                }
+                let res_ty = match &arg_types[0] {
+                    Type::List(inner) => Type::List(inner.clone()),
+                    ty if ty.contains_error() => Type::Error,
+                    ty => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                                format!("`list_slice` requiere `list[T]`, se recibió `{ty}`"),
+                            )
+                            .with_label(args[0].span, "se esperaba una lista"),
+                        );
+                        Type::Error
+                    }
+                };
+                for idx in [1usize, 2usize] {
+                    let ity = &arg_types[idx];
+                    if !ity.contains_error() && *ity != Type::Int {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                                format!(
+                                    "los índices de `list_slice` deben ser `int`, se recibió `{ity}`"
+                                ),
+                            )
+                            .with_label(args[idx].span, "se esperaba `int`"),
+                        );
+                    }
+                }
+                res_ty
+            }
+
+            Builtin::TupleToList => {
+                if args.len() != 1 {
+                    self.emit_arity_error("tuple_to_list", 1, args.len(), call_span);
+                    return Type::Error;
+                }
+                match &arg_types[0] {
+                    Type::Tuple(elems) => {
+                        let Some(first) = elems.first() else {
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    codes::E0313_TUPLE_MISMATCH,
+                                    "no se puede convertir una tupla vacía `tuple[]` con `tuple_to_list`",
+                                )
+                                .with_label(args[0].span, "la tupla vacía no tiene tipo de elemento"),
+                            );
+                            return Type::Error;
+                        };
+                        if elems.iter().all(|t| t == first) {
+                            Type::List(Box::new(first.clone()))
+                        } else {
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    codes::E0313_TUPLE_MISMATCH,
+                                    format!(
+                                        "`tuple_to_list` requiere una tupla homogénea, se recibió `{}`",
+                                        arg_types[0]
+                                    ),
+                                )
+                                .with_label(
+                                    args[0].span,
+                                    "todos los elementos deben tener el mismo tipo",
+                                ),
+                            );
+                            Type::Error
+                        }
+                    }
+                    ty if ty.contains_error() => Type::Error,
+                    ty => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                                format!(
+                                    "`tuple_to_list` requiere `tuple[T, ...]`, se recibió `{ty}`"
+                                ),
+                            )
+                            .with_label(args[0].span, "se esperaba una tupla homogénea"),
+                        );
+                        Type::Error
+                    }
+                }
+            }
+
+            Builtin::Abs => {
+                if args.len() != 1 {
+                    self.emit_arity_error("abs", 1, args.len(), call_span);
+                    return Type::Error;
+                }
+                match &arg_types[0] {
+                    Type::Int => Type::Int,
+                    Type::Float => Type::Float,
+                    ty if ty.contains_error() => Type::Error,
+                    ty => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                                format!("`abs` solo admite `int` o `float`, se recibió `{ty}`"),
+                            )
+                            .with_label(args[0].span, "se esperaba `int` o `float`"),
+                        );
+                        Type::Error
+                    }
+                }
+            }
+
+            Builtin::Min | Builtin::Max => {
+                let fn_name = builtin.as_str();
+                if args.len() != 2 {
+                    self.emit_arity_error(fn_name, 2, args.len(), call_span);
+                    return Type::Error;
+                }
+                let t0 = &arg_types[0];
+                let t1 = &arg_types[1];
+                if t0.contains_error() || t1.contains_error() {
+                    return Type::Error;
+                }
+                if !matches!(t0, Type::Int | Type::Float) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                            format!("`{fn_name}` solo admite `int` o `float`, se recibió `{t0}`"),
+                        )
+                        .with_label(args[0].span, "se esperaba `int` o `float`"),
+                    );
+                    return Type::Error;
+                }
+                if t0 != t1 {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                            format!(
+                                "ambos argumentos de `{fn_name}` deben tener el mismo tipo (`{t0}` frente a `{t1}`)"
+                            ),
+                        )
+                        .with_label(args[1].span, format!("se esperaba `{t0}`")),
+                    );
+                    return Type::Error;
+                }
+                t0.clone()
+            }
+
+            Builtin::Sum => {
+                if args.len() != 1 {
+                    self.emit_arity_error("sum", 1, args.len(), call_span);
+                    return Type::Error;
+                }
+                match &arg_types[0] {
+                    Type::List(inner) if **inner == Type::Int => Type::Int,
+                    Type::List(inner) if **inner == Type::Float => Type::Float,
+                    ty if ty.contains_error() => Type::Error,
+                    ty => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                                format!(
+                                    "`sum` requiere `list[int]` o `list[float]`, se recibió `{ty}`"
+                                ),
+                            )
+                            .with_label(args[0].span, "se esperaba `list[int]` o `list[float]`"),
+                        );
+                        Type::Error
+                    }
+                }
+            }
+
+            _ => Type::Error,
+        }
+    }
+
+    fn emit_arity_error(&mut self, fn_name: &str, expected: usize, actual: usize, span: Span) {
+        let noun = if expected == 1 {
+            "argumento"
+        } else {
+            "argumentos"
+        };
+        self.diagnostics.push(
+            Diagnostic::error(
+                codes::E0309_WRONG_ARITY,
+                format!("`{fn_name}` espera exactamente {expected} {noun}, recibió {actual}"),
+            )
+            .with_label(span, "número de argumentos incorrecto"),
+        );
+    }
+
+    fn check_fixed_builtin(
+        &mut self,
+        fn_name: &str,
+        args: &[Expr],
+        call_span: Span,
+        param_tys: &[Type],
+        ret_ty: Type,
+        flow: &mut FlowState,
+    ) -> Type {
+        if args.len() != param_tys.len() {
+            for arg in args {
+                let _ = self.check_expr(arg, None, flow);
+            }
+            self.emit_arity_error(fn_name, param_tys.len(), args.len(), call_span);
+            return ret_ty;
+        }
+
+        for (arg_expr, expected_ty) in args.iter().zip(param_tys.iter()) {
+            let actual = self.check_expr(arg_expr, Some(expected_ty), flow);
+            if !actual.contains_error() && actual != *expected_ty {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                        format!(
+                            "argumento incompatible en `{fn_name}`: se esperaba `{expected_ty}`, se recibió `{actual}`"
+                        ),
+                    )
+                    .with_label(arg_expr.span, format!("se esperaba `{expected_ty}`")),
+                );
+            }
+        }
+        ret_ty
+    }
+
+    fn check_list_push_call(
+        &mut self,
+        args: &[Expr],
+        call_span: Span,
+        flow: &mut FlowState,
+    ) -> Type {
+        if args.len() != 2 {
+            for arg in args {
+                let _ = self.check_expr(arg, None, flow);
+            }
+            self.emit_arity_error("list_push", 2, args.len(), call_span);
+            return Type::None;
+        }
+        let list_ty = self.check_expr(&args[0], None, flow);
+        match list_ty {
+            Type::List(elem_ty) => {
+                let val_ty = self.check_expr(&args[1], Some(&elem_ty), flow);
+                if !val_ty.contains_error() && !elem_ty.contains_error() && val_ty != *elem_ty {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                            format!(
+                                "`list_push` esperaba elemento de tipo `{elem_ty}`, se recibió `{val_ty}`"
+                            ),
+                        )
+                        .with_label(args[1].span, format!("se esperaba `{elem_ty}`")),
+                    );
+                }
+            }
+            ty if ty.contains_error() => {
+                let _ = self.check_expr(&args[1], None, flow);
+            }
+            ty => {
+                let _ = self.check_expr(&args[1], None, flow);
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                        format!("`list_push` requiere `list[T]` como primer argumento, se recibió `{ty}`"),
+                    )
+                    .with_label(args[0].span, "se esperaba una lista"),
+                );
+            }
+        }
+        Type::None
+    }
+
+    fn check_list_concat_call(
+        &mut self,
+        args: &[Expr],
+        call_span: Span,
+        flow: &mut FlowState,
+    ) -> Type {
+        if args.len() != 2 {
+            for arg in args {
+                let _ = self.check_expr(arg, None, flow);
+            }
+            self.emit_arity_error("list_concat", 2, args.len(), call_span);
+            return Type::Error;
+        }
+        let a_ty = self.check_expr(&args[0], None, flow);
+        match &a_ty {
+            Type::List(_) => {
+                let b_ty = self.check_expr(&args[1], Some(&a_ty), flow);
+                if !b_ty.contains_error() && !a_ty.contains_error() && b_ty != a_ty {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                            format!(
+                                "`list_concat` requiere dos listas del mismo tipo (`{a_ty}` frente a `{b_ty}`)"
+                            ),
+                        )
+                        .with_label(args[1].span, format!("se esperaba `{a_ty}`")),
+                    );
+                    return Type::Error;
+                }
+                a_ty
+            }
+            ty if ty.contains_error() => {
+                let _ = self.check_expr(&args[1], None, flow);
+                Type::Error
+            }
+            ty => {
+                let _ = self.check_expr(&args[1], None, flow);
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E0302_TYPE_MISMATCH_ARGUMENT,
+                        format!("`list_concat` requiere `list[T]`, se recibió `{ty}`"),
+                    )
+                    .with_label(args[0].span, "se esperaba una lista"),
+                );
+                Type::Error
             }
         }
     }
