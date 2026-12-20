@@ -168,10 +168,25 @@ fn all_invalid_examples_fail_with_exact_expected_diagnostic_codes() {
             );
         }
 
-        // Every emitted diagnostic must render cleanly with file location.
+        // Every emitted diagnostic must render cleanly with file location and
+        // every label must point at a valid, ordered range inside the source.
         for diag in &output.diagnostics {
             let rendered = render(diag, &source);
             assert!(rendered.contains(&case.path));
+            for label in diag.labels() {
+                let span = label.span();
+                assert!(
+                    span.start() <= span.end(),
+                    "inverted label span {span:?} in `{}`",
+                    case.path
+                );
+                assert!(
+                    span.end() <= source.text().len(),
+                    "label span {span:?} out of bounds ({} bytes) in `{}`",
+                    source.text().len(),
+                    case.path
+                );
+            }
         }
     }
 

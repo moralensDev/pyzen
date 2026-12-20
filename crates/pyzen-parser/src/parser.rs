@@ -8,11 +8,24 @@ use pyzen_diagnostics::{Diagnostic, codes};
 use pyzen_lexer::{Keyword, ReservedKeyword, Token, TokenKind};
 use pyzen_source::Span;
 
+/// Maximum syntactic nesting (expressions and blocks) accepted before reporting
+/// `E1007` instead of recursing deeply enough to overflow the native stack.
+const MAX_NESTING_DEPTH: usize = 64;
+
+/// Maximum composed expression nodes (binary/unary/postfix operations) per
+/// statement. Left-nested operator chains grow the AST linearly, so this budget
+/// bounds the recursion depth of later semantic passes and lowering.
+const MAX_EXPR_NODES: usize = 512;
+
 pub(crate) struct Parser<'a> {
     tokens: &'a [Token],
     cursor: usize,
     diagnostics: Vec<Diagnostic>,
     block_depth: usize,
+    nesting_depth: usize,
+    block_nesting: usize,
+    expr_nodes: usize,
+    expr_budget_reported: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -22,6 +35,10 @@ impl<'a> Parser<'a> {
             cursor: 0,
             diagnostics: initial_diagnostics,
             block_depth: 0,
+            nesting_depth: 0,
+            block_nesting: 0,
+            expr_nodes: 0,
+            expr_budget_reported: false,
         }
     }
 
@@ -68,6 +85,8 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_statement(&mut self) -> Option<Stmt> {
+        self.expr_nodes = 0;
+        self.expr_budget_reported = false;
         match self.current_kind().clone() {
             TokenKind::Keyword(Keyword::Def) => self.parse_func_def(),
             TokenKind::Keyword(Keyword::If) => Some(self.parse_if_stmt()),
@@ -1037,6 +1056,25 @@ impl<'a> Parser<'a> {
             };
         }
 
+        if self.block_nesting >= MAX_NESTING_DEPTH {
+            let span = self.current_span();
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1007_UNSUPPORTED_FEATURE,
+                    format!(
+                        "anidamiento de bloques demasiado profundo (máximo {MAX_NESTING_DEPTH} niveles)"
+                    ),
+                )
+                .with_label(span, "reduce el número de bloques anidados"),
+            );
+            self.skip_indented_region_after_indent();
+            return Block {
+                statements: Vec::new(),
+                span: header_end,
+            };
+        }
+
+        self.block_nesting += 1;
         self.block_depth += 1;
         let mut statements = Vec::new();
         let block_start = self.current_span();
@@ -1063,6 +1101,7 @@ impl<'a> Parser<'a> {
         }
 
         self.block_depth -= 1;
+        self.block_nesting -= 1;
 
         let dedent_span = if self.check_kind(&TokenKind::Dedent) {
             self.advance().span
@@ -1089,6 +1128,27 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_type_expr(&mut self) -> TypeExpr {
+        if self.nesting_depth >= MAX_NESTING_DEPTH {
+            let span = self.current_span();
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1007_UNSUPPORTED_FEATURE,
+                    format!(
+                        "anidamiento de tipos demasiado profundo (máximo {MAX_NESTING_DEPTH} niveles)"
+                    ),
+                )
+                .with_label(span, "simplifica la anotación de tipo"),
+            );
+            let tok = self.advance();
+            return TypeExpr::new(TypeExprKind::Error, span.join(tok.span));
+        }
+        self.nesting_depth += 1;
+        let ty = self.parse_type_expr_inner();
+        self.nesting_depth -= 1;
+        ty
+    }
+
+    fn parse_type_expr_inner(&mut self) -> TypeExpr {
         let tok = self.current().clone();
         match tok.kind {
             TokenKind::Keyword(Keyword::None) => {
@@ -1224,7 +1284,52 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Counts one composed expression node and reports `E1007` once when the
+    /// per-statement budget is exhausted. Returns `false` when callers must stop
+    /// extending the expression (returning an error node instead of a deep tree).
+    fn note_expr_node(&mut self, span: Span) -> bool {
+        self.expr_nodes += 1;
+        if self.expr_nodes <= MAX_EXPR_NODES {
+            return true;
+        }
+        if !self.expr_budget_reported {
+            self.expr_budget_reported = true;
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1007_UNSUPPORTED_FEATURE,
+                    format!(
+                        "la expresión es demasiado grande o está anidada en exceso (máximo {MAX_EXPR_NODES} operaciones por instrucción)"
+                    ),
+                )
+                .with_label(span, "divide la expresión en varias asignaciones"),
+            );
+        }
+        false
+    }
+
     fn parse_expression(&mut self) -> Expr {
+        if self.nesting_depth >= MAX_NESTING_DEPTH {
+            let span = self.current_span();
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1007_UNSUPPORTED_FEATURE,
+                    format!(
+                        "anidamiento de expresiones demasiado profundo (máximo {MAX_NESTING_DEPTH} niveles)"
+                    ),
+                )
+                .with_label(span, "simplifica la expresión"),
+            );
+            // Guarantee forward progress so callers cannot loop on an error node.
+            let tok = self.advance();
+            return Expr::new(ExprKind::Error, span.join(tok.span));
+        }
+        self.nesting_depth += 1;
+        let expr = self.parse_expression_inner();
+        self.nesting_depth -= 1;
+        expr
+    }
+
+    fn parse_expression_inner(&mut self) -> Expr {
         let expr = self.parse_or();
 
         // Catch unsupported conditional expression `a if cond else b`
@@ -1253,6 +1358,9 @@ impl<'a> Parser<'a> {
         while self.eat_keyword(Keyword::Or) {
             let right = self.parse_and();
             let span = left.span.join(right.span);
+            if !self.note_expr_node(span) {
+                return Expr::new(ExprKind::Error, span);
+            }
             left = Expr::new(
                 ExprKind::BoolOp {
                     left: Box::new(left),
@@ -1270,6 +1378,9 @@ impl<'a> Parser<'a> {
         while self.eat_keyword(Keyword::And) {
             let right = self.parse_not();
             let span = left.span.join(right.span);
+            if !self.note_expr_node(span) {
+                return Expr::new(ExprKind::Error, span);
+            }
             left = Expr::new(
                 ExprKind::BoolOp {
                     left: Box::new(left),
@@ -1283,7 +1394,8 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_not(&mut self) -> Expr {
-        if self.check_keyword(Keyword::Not) {
+        let mut not_spans = Vec::new();
+        while self.check_keyword(Keyword::Not) {
             let not_tok = self.advance();
             if self.check_keyword(Keyword::In) {
                 let in_tok = self.advance();
@@ -1298,18 +1410,24 @@ impl<'a> Parser<'a> {
                 let rhs = self.parse_additive();
                 return Expr::new(ExprKind::Error, span.join(rhs.span));
             }
-            let operand = self.parse_not();
-            let span = not_tok.span.join(operand.span);
-            return Expr::new(
+            if !self.note_expr_node(not_tok.span) {
+                return Expr::new(ExprKind::Error, not_tok.span);
+            }
+            not_spans.push(not_tok.span);
+        }
+
+        let mut expr = self.parse_comparison();
+        for not_span in not_spans.into_iter().rev() {
+            let span = not_span.join(expr.span);
+            expr = Expr::new(
                 ExprKind::Unary {
                     op: UnaryOp::Not,
-                    operand: Box::new(operand),
+                    operand: Box::new(expr),
                 },
                 span,
             );
         }
-
-        self.parse_comparison()
+        expr
     }
 
     fn parse_comparison(&mut self) -> Expr {
@@ -1378,6 +1496,9 @@ impl<'a> Parser<'a> {
             self.advance();
             let right = self.parse_multiplicative();
             let span = left.span.join(right.span);
+            if !self.note_expr_node(span) {
+                return Expr::new(ExprKind::Error, span);
+            }
             left = Expr::new(
                 ExprKind::Binary {
                     left: Box::new(left),
@@ -1418,6 +1539,9 @@ impl<'a> Parser<'a> {
             self.advance();
             let right = self.parse_unary();
             let span = left.span.join(right.span);
+            if !self.note_expr_node(span) {
+                return Expr::new(ExprKind::Error, span);
+            }
             left = Expr::new(
                 ExprKind::Binary {
                     left: Box::new(left),
@@ -1431,45 +1555,54 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_unary(&mut self) -> Expr {
-        match self.current_kind() {
-            TokenKind::Plus => {
-                let op_tok = self.advance();
-                let operand = self.parse_unary();
-                let span = op_tok.span.join(operand.span);
-                Expr::new(
-                    ExprKind::Unary {
-                        op: UnaryOp::Pos,
-                        operand: Box::new(operand),
-                    },
-                    span,
-                )
+        let mut ops: Vec<(UnaryOp, Span)> = Vec::new();
+        let mut had_error = false;
+        loop {
+            match self.current_kind() {
+                TokenKind::Plus => {
+                    let op_tok = self.advance();
+                    if !self.note_expr_node(op_tok.span) {
+                        return Expr::new(ExprKind::Error, op_tok.span);
+                    }
+                    ops.push((UnaryOp::Pos, op_tok.span));
+                }
+                TokenKind::Minus => {
+                    let op_tok = self.advance();
+                    if !self.note_expr_node(op_tok.span) {
+                        return Expr::new(ExprKind::Error, op_tok.span);
+                    }
+                    ops.push((UnaryOp::Neg, op_tok.span));
+                }
+                TokenKind::UnsupportedPunct("~") => {
+                    let op_tok = self.advance();
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E1007_UNSUPPORTED_FEATURE,
+                            "el operador bit a bit `~` no está admitido en Pyzen 0.1",
+                        )
+                        .with_label(op_tok.span, "operador no admitido"),
+                    );
+                    had_error = true;
+                }
+                _ => break,
             }
-            TokenKind::Minus => {
-                let op_tok = self.advance();
-                let operand = self.parse_unary();
-                let span = op_tok.span.join(operand.span);
-                Expr::new(
-                    ExprKind::Unary {
-                        op: UnaryOp::Neg,
-                        operand: Box::new(operand),
-                    },
-                    span,
-                )
-            }
-            TokenKind::UnsupportedPunct("~") => {
-                let op_tok = self.advance();
-                let operand = self.parse_unary();
-                let span = op_tok.span.join(operand.span);
-                self.diagnostics.push(
-                    Diagnostic::error(
-                        codes::E1007_UNSUPPORTED_FEATURE,
-                        "el operador bit a bit `~` no está admitido en Pyzen 0.1",
-                    )
-                    .with_label(op_tok.span, "operador no admitido"),
-                );
-                Expr::new(ExprKind::Error, span)
-            }
-            _ => self.parse_postfix(),
+        }
+
+        let mut expr = self.parse_postfix();
+        for (op, op_span) in ops.into_iter().rev() {
+            let span = op_span.join(expr.span);
+            expr = Expr::new(
+                ExprKind::Unary {
+                    op,
+                    operand: Box::new(expr),
+                },
+                span,
+            );
+        }
+        if had_error {
+            Expr::new(ExprKind::Error, expr.span)
+        } else {
+            expr
         }
     }
 
@@ -1477,6 +1610,9 @@ impl<'a> Parser<'a> {
         let mut expr = self.parse_primary();
 
         loop {
+            if !self.note_expr_node(expr.span) {
+                return Expr::new(ExprKind::Error, expr.span);
+            }
             if self.eat_kind(&TokenKind::LBracket) {
                 if self.check_kind(&TokenKind::Colon) {
                     let colon_span = self.current_span();

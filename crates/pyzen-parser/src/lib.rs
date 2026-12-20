@@ -283,4 +283,45 @@ mod tests {
                 .any(|d| d.code() == codes::E1007_UNSUPPORTED_FEATURE)
         );
     }
+
+    #[test]
+    fn rejects_excessive_nesting_and_operator_chains_without_panicking() {
+        let deep_expr = format!("x = {}1{}\n", "(".repeat(500), ")".repeat(500));
+        let out = parse(&SourceFile::new("deep_expr.pyzen", deep_expr));
+        assert!(
+            out.diagnostics
+                .iter()
+                .any(|d| d.code() == codes::E1007_UNSUPPORTED_FEATURE)
+        );
+
+        let long_chain = format!("x: bool = {}\n", vec!["True"; 5000].join(" and "));
+        let out = parse(&SourceFile::new("chain.pyzen", long_chain));
+        assert!(
+            out.diagnostics
+                .iter()
+                .any(|d| d.code() == codes::E1007_UNSUPPORTED_FEATURE)
+        );
+
+        let mut blocks = String::new();
+        for i in 0..500 {
+            blocks.push_str(&"    ".repeat(i));
+            blocks.push_str("if True:\n");
+        }
+        blocks.push_str(&"    ".repeat(500));
+        blocks.push_str("pass\n");
+        let out = parse(&SourceFile::new("blocks.pyzen", blocks));
+        assert!(
+            out.diagnostics
+                .iter()
+                .any(|d| d.code() == codes::E1007_UNSUPPORTED_FEATURE)
+        );
+
+        let deep_type = format!("x: {}int{}\n", "list[".repeat(500), "]".repeat(500));
+        let out = parse(&SourceFile::new("deep_type.pyzen", deep_type));
+        assert!(
+            out.diagnostics
+                .iter()
+                .any(|d| d.code() == codes::E1007_UNSUPPORTED_FEATURE)
+        );
+    }
 }

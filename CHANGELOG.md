@@ -9,6 +9,19 @@ y el proyecto utiliza versionado semántico.
 
 ### Añadido
 
+- Pruebas completas y estabilidad (Fase 14):
+  - Fuzzing determinista del frontend (`crates/pyzen-cli/tests/stability.rs`):
+    prefijos del corpus, mutaciones con caracteres multibyte, truncados y
+    fuentes aleatorias. Invariantes: sin pánicos, etiquetas dentro del fuente y
+    bajada a IR verificada siempre que el frontend esté limpio.
+  - Límites de anidamiento (64 niveles) y de operaciones por expresión (512) en
+    `pyzen-parser`, que eliminan desbordamientos de pila reales detectados por
+    el fuzzing (`E1007` en lugar de abortar).
+  - Prueba diferencial contra CPython en los ejemplos válidos con semántica
+    compartida (omitida si no hay `python3`).
+  - Validación de ubicación de cada etiqueta en los casos inválidos y estrés de
+    la arena con handles arbitrarios.
+  - `scripts/bench.sh` y línea base reproducible en `docs/performance.md`.
 - Clases y POO (Fase 13):
   - `class Nombre:` con campos tipados (`campo: Tipo`), métodos de instancia
     (`def m(self, ...) -> Tipo:`) y `pass`; rechazo explícito de herencia,

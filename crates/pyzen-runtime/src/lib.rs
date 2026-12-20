@@ -926,4 +926,48 @@ mod tests {
         assert!(st.object_get(999, 0).is_err());
         assert!(st.object_set(obj, 2, 0).is_err());
     }
+
+    #[test]
+    fn arena_operations_are_panic_free_for_arbitrary_handles_and_indices() {
+        let mut st = RuntimeState::new();
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut handles: Vec<u64> = vec![0];
+
+        for _ in 0..5000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+
+            let handle = handles[usize::try_from(seed % handles.len() as u64).unwrap()];
+            let index = i64::try_from((seed >> 17) % 9).unwrap() - 4;
+
+            match seed % 7 {
+                0 => {
+                    if let Some(h) = st.alloc_list(usize::try_from((seed >> 24) % 5).unwrap()) {
+                        handles.push(h);
+                    }
+                }
+                1 => {
+                    let _ = st.list_get(handle, index);
+                }
+                2 => {
+                    let _ = st.list_set(handle, index, seed);
+                }
+                3 => {
+                    if let Some(h) = st.alloc_object(usize::try_from((seed >> 24) % 5).unwrap()) {
+                        handles.push(h);
+                    }
+                }
+                4 => {
+                    let _ = st.object_get(handle, index);
+                }
+                5 => {
+                    let _ = st.object_set(handle, index, seed);
+                }
+                _ => {
+                    let _ = st.object_get(seed % 1000, index);
+                }
+            }
+        }
+    }
 }

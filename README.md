@@ -6,14 +6,16 @@ Pyzen es un lenguaje de programación con sintaxis de Python, tipado estático
 obligatorio y compilación a ejecutables nativos. El compilador se implementa en
 Rust y el backend previsto utiliza Cranelift.
 
-> **Estado actual: Fases 0 a 13 completadas — Compilador AOT optimizador, CLI `pyzen`, Biblioteca Estándar, Sistema de Módulos y Clases.**
+> **Estado actual: Fases 0 a 14 completadas — Compilador AOT optimizador, CLI `pyzen`, Biblioteca Estándar, Sistema de Módulos, Clases y Estabilidad.**
 > Ya puedes crear proyectos multimódulo (`import` / `from ... import ...`),
 > declarar dependencias locales en `pyzen.toml` con bloqueo `pyzen.lock` y
 > compilación incremental, usar las 39 funciones tipadas de la biblioteca
 > estándar, definir clases con campos tipados, métodos y `self` (Fase 13) y
 > compilar ejecutables nativos autónomos con `pyzen` sin depender de Python.
-> Siguientes fases del roadmap: estabilidad y fuzzing (Fase 14), integración con
-> editores (Fases 15–16), distribución (Fase 17) y documentación final (Fase 18).
+> La suite incluye fuzzing determinista, prueba diferencial contra CPython y
+> benchmarks reproducibles (Fase 14). Siguientes fases del roadmap: integración
+> con editores (Fases 15–16), distribución (Fase 17) y documentación final
+> (Fase 18).
 
 ## Qué contiene el repositorio
 
@@ -140,6 +142,7 @@ scripts/                   Build y comprobaciones reproducibles
 - [Revisión de la Fase 11 (Biblioteca estándar nativa)](docs/phase-11-review.md)
 - [Revisión de la Fase 12 (Sistema de módulos y proyectos)](docs/phase-12-review.md)
 - [Revisión de la Fase 13 (Clases y POO)](docs/phase-13-review.md)
+- [Revisión de la Fase 14 (Pruebas completas y estabilidad)](docs/phase-14-review.md)
 - [Technical Overview (English)](docs/TECHNICAL_OVERVIEW_EN.md)
 - [Estrategia Open Source y difusión técnica](docs/OPEN_SOURCE_STRATEGY_AND_OUTREACH.md)
 
