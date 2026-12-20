@@ -69,8 +69,10 @@ impl TypeExpr {
 pub enum TypeExprKind {
     /// `None` unit type.
     None,
-    /// Simple named type such as `int`, `float`, `bool`, `str`, `range`, or unknown user name.
+    /// Simple named type such as `int`, `float`, `bool`, `str`, `range`, or local class name.
     Named(Ident),
+    /// Module-qualified user type such as `modelos.Usuario` or `pkg.modelos.Usuario` (`len >= 2`).
+    Qualified(Vec<Ident>),
     /// `list[T]` homogeneous list type.
     List(Box<TypeExpr>),
     /// `tuple[T1, ..., Tn]` tuple type (empty `Vec` for `tuple[]`).
@@ -87,6 +89,38 @@ pub struct Param {
     /// Declared parameter type.
     pub ty: TypeExpr,
     /// Full parameter span.
+    pub span: Span,
+}
+
+/// Typed instance field declaration inside a `class` body (`nombre: str`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldDecl {
+    /// Field name.
+    pub name: Ident,
+    /// Declared field type.
+    pub ty: TypeExpr,
+    /// Full field declaration span.
+    pub span: Span,
+}
+
+/// Method definition inside a `class` body (`def m(self, ...) -> Ret: ...`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MethodDef {
+    /// Method identifier (`__init__`, `obtener_edad`, ...).
+    pub name: Ident,
+    /// Whether the first parameter was `self`.
+    pub has_self: bool,
+    /// Span of the `self` parameter when present.
+    pub self_span: Option<Span>,
+    /// Optional explicit type annotation on `self` (`self: Usuario`).
+    pub self_ty: Option<TypeExpr>,
+    /// Typed parameters following `self`.
+    pub params: Vec<Param>,
+    /// Mandatory return type annotation (`-> None` for `__init__`).
+    pub return_type: TypeExpr,
+    /// Method body block.
+    pub body: Block,
+    /// Full method definition span.
     pub span: Span,
 }
 
@@ -124,6 +158,15 @@ pub enum AssignTarget {
         /// Index expression.
         index: Box<Expr>,
         /// Span covering `object[index]`.
+        span: Span,
+    },
+    /// Instance field mutation (`self.edad = expr` or `u.edad = expr`).
+    Attr {
+        /// Receiver object expression.
+        object: Box<Expr>,
+        /// Field identifier.
+        attr: Ident,
+        /// Span covering `object.attr`.
         span: Span,
     },
 }
@@ -221,6 +264,15 @@ pub enum StmtKind {
         module: Vec<Ident>,
         /// Imported symbols and optional aliases.
         items: Vec<ImportItem>,
+    },
+    /// Top-level class definition `class Name: ...` (Phase 13).
+    ClassDef {
+        /// Class identifier.
+        name: Ident,
+        /// Declared instance fields in declaration order.
+        fields: Vec<FieldDecl>,
+        /// Declared instance methods (including `__init__`).
+        methods: Vec<MethodDef>,
     },
 }
 

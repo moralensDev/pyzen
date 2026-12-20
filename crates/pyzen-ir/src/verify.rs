@@ -614,6 +614,77 @@ impl<'a> Verifier<'a> {
                 }
             }
 
+            InstKind::ObjectNew {
+                dst,
+                class,
+                field_tys,
+            } => {
+                let _ = field_tys;
+                self.def_temp(
+                    func,
+                    *dst,
+                    &IrType::Class(class.clone()),
+                    span,
+                    defined_in_func,
+                    defined_in_block,
+                );
+            }
+
+            InstKind::ObjectGet {
+                dst,
+                object,
+                field,
+                field_ty,
+            } => {
+                let _ = field;
+                match self.use_temp(func, *object, defined_in_block, span) {
+                    Some(IrType::Class(_)) => {}
+                    Some(other) => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E4002_IR_VERIFICATION_FAILED,
+                                format!("`object_get` requiere una instancia de clase, recibió `{other}`"),
+                            )
+                            .with_label(span, "operando no es objeto"),
+                        );
+                    }
+                    None => {}
+                }
+                self.def_temp(
+                    func,
+                    *dst,
+                    field_ty,
+                    span,
+                    defined_in_func,
+                    defined_in_block,
+                );
+            }
+
+            InstKind::ObjectSet {
+                object,
+                field,
+                value,
+                field_ty,
+            } => {
+                let _ = field;
+                match self.use_temp(func, *object, defined_in_block, span) {
+                    Some(IrType::Class(_)) => {}
+                    Some(other) => {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E4002_IR_VERIFICATION_FAILED,
+                                format!("`object_set` requiere una instancia de clase, recibió `{other}`"),
+                            )
+                            .with_label(span, "destino no es objeto"),
+                        );
+                    }
+                    None => {}
+                }
+                if let Some(vty) = self.use_temp(func, *value, defined_in_block, span) {
+                    self.expect_eq_ty(vty, field_ty, "object_set value", span);
+                }
+            }
+
             InstKind::Call {
                 dst,
                 func: callee_id,

@@ -131,8 +131,8 @@ al workspace.
 La estructura propuesta incluye `examples/classes.pyzen`, pero las clases se
 posponen a la Fase 13.
 
-**Resolución:** no se crea ese ejemplo todavía. Se añadirá cuando las clases
-estén especificadas e implementadas.
+**Resolución:** implementado en la Fase 13. Los ejemplos viven en
+`examples/valid/classes.pyzen` y `examples/valid/classes_composition.pyzen`.
 
 ### C-14 — "Programa mínimo analizable" sin parser
 
@@ -162,8 +162,9 @@ las fases 3, 4 y 5:
 
 ### D-03 — Modelo de memoria
 
-- **Decisión confirmada:** (a) arena por proceso en 0.1; evolucionar a conteo
-  de referencias o GC antes de clases y cierres. Ver ADR-0009.
+- **Decisión confirmada:** (a) arena por proceso en 0.1; las clases (Fase 13)
+  también usan la arena. Se revisará con conteo de referencias o GC si se
+  añaden cierres o se quiere liberar memoria antes del final. Ver ADR-0009.
 
 ### D-04 — Excepciones
 

@@ -1,0 +1,28 @@
+# Clases: campos tipados, __init__, métodos y mutación de estado.
+class Usuario:
+    nombre: str
+    edad: int
+    activo: bool
+
+    def __init__(self, nombre: str, edad: int) -> None:
+        self.nombre = nombre
+        self.edad = edad
+        self.activo = True
+
+    def cumplir(self) -> None:
+        self.edad = self.edad + 1
+
+    def etiqueta(self) -> str:
+        return self.nombre + ":" + str(self.edad)
+
+    def es_mayor(self) -> bool:
+        return self.edad >= 18
+
+
+u: Usuario = Usuario("Ana", 30)
+print(u.edad)
+u.cumplir()
+print(u.edad)
+print(u.etiqueta())
+print(u.activo)
+print(u.es_mayor())

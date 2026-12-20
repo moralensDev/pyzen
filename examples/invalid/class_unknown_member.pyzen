@@ -1,0 +1,10 @@
+# Esperado: E0318
+class A:
+    x: int
+
+    def __init__(self) -> None:
+        self.x = 1
+
+
+a: A = A()
+print(a.y)

@@ -637,5 +637,5 @@ como dependencia directa de `pyzen-codegen`.
 - Los proyectos multimódulo se benefician automáticamente de las optimizaciones
   de `pyzen-ir` y producen un único binario nativo autónomo con diagnósticos de
   origen exactos.
-- La sintaxis posfija `.attr` y `.method(...)` queda lista en el AST y el parser
-  para soportar clases, campos y métodos en la Fase 13.
+- La sintaxis posfija `.attr` y `.method(...)` del AST y el parser se usa desde
+  la Fase 13 para campos y métodos de clase.

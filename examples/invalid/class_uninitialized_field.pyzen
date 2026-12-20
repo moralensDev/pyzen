@@ -1,0 +1,10 @@
+# Esperado: E2013
+class Usuario:
+    nombre: str
+    edad: int
+
+    def __init__(self, nombre: str) -> None:
+        self.nombre = nombre
+
+
+u: Usuario = Usuario("Ana")

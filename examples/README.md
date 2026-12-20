@@ -2,10 +2,10 @@
 
 Estos archivos constituyen la suite de conformidad ejecutable de Pyzen 0.1:
 
-- Los **28 ejemplos válidos** son verificados estáticamente, traducidos a IR y
+- Los **30 ejemplos válidos** son verificados estáticamente, traducidos a IR y
   compilados a **ejecutables nativos autónomos** que se ejecutan en pruebas de
   integración comprobando su `stdout` exacto.
-- Los **64 ejemplos inválidos** son rechazados en compilación verificando su
+- Los **77 ejemplos inválidos** son rechazados en compilación verificando su
   código exacto de `invalid/cases.toml`.
 - Los **7 ejemplos de runtime** se compilan a ejecutables nativos y se verifica
   que terminan con código `1` y el diagnóstico `E6001`–`E6003` correspondiente.
@@ -51,6 +51,8 @@ examples/
 | `empty_tuple.pyzen` | Tupla vacía |
 | `inference.pyzen` | Inferencia en la primera asignación |
 | `multiline_literals.pyzen` | Continuación implícita en corchetes |
+| `classes.pyzen` | Clases, campos tipados, `__init__`, métodos y mutación |
+| `classes_composition.pyzen` | Composición de objetos, listas de objetos y clase vacía |
 
 ## Ejemplos inválidos
 
@@ -72,9 +74,11 @@ futuro harness deberá comprobar:
 
 - Lexer: `E0001`, `E0002`, `E0003`, `E0004`, `E0005`, `E0006`.
 - Parser: `E1001`, `E1003`, `E1005`, `E1006`, `E1007`.
-- Semántica: `E2001`, `E2002`, `E2003`, `E2004`, `E2005`, `E2006`, `E2007`.
+- Semántica: `E2001`, `E2002`, `E2003`, `E2004`, `E2005`, `E2006`, `E2007`,
+  `E2008`, `E2011`, `E2013`.
 - Tipos: `E0301`, `E0302`, `E0303`, `E0304`, `E0305`, `E0306`, `E0307`,
-  `E0308`, `E0309`, `E0311`, `E0312`, `E0313`, `E0314`, `E0315`, `E0317`.
+  `E0308`, `E0309`, `E0311`, `E0312`, `E0313`, `E0314`, `E0315`, `E0317`,
+  `E0318`, `E0319`.
 
 ## Ejemplos de runtime
 

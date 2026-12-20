@@ -318,6 +318,87 @@ pub extern "C" fn pyzen_rt_list_set(
     }
 }
 
+/// Allocates a class instance with `len` zeroed field slots in the arena (`E6004` on OOM).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_object_new(len: i64, byte_start: u32, byte_end: u32) -> u64 {
+    let count = usize::try_from(len).unwrap_or(0);
+    with_state_mut(|state| state.alloc_object(count)).unwrap_or_else(|| {
+        abort_with_diagnostic(
+            codes::E6004_ALLOCATION_FAILURE,
+            "fallo de asignación al construir objeto",
+            "memoria agotada en la arena",
+            byte_start,
+            byte_end,
+        )
+    })
+}
+
+/// Bounds-checked class field read (`E6003` if `index` is out of range).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_object_get(
+    handle: u64,
+    index: i64,
+    byte_start: u32,
+    byte_end: u32,
+) -> u64 {
+    let result = with_state(|state| (state.object_get(handle, index), state.object_len(handle)));
+    match result {
+        (Ok(bits), _) => bits,
+        (Err(IndexBoundsError), len) => {
+            let msg = if index < 0 {
+                format!(
+                    "índice de campo negativo `{index}` no admitido en Pyzen 0.1 (nº de campos {len})"
+                )
+            } else {
+                format!("índice de campo `{index}` fuera de rango para {len} campo(s)")
+            };
+            abort_with_diagnostic(
+                codes::E6003_INDEX_OUT_OF_BOUNDS,
+                &msg,
+                "índice fuera de los límites del objeto",
+                byte_start,
+                byte_end,
+            )
+        }
+    }
+}
+
+/// Bounds-checked class field write (`obj.campo = valor`; `E6003` if out of range).
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub extern "C" fn pyzen_rt_object_set(
+    handle: u64,
+    index: i64,
+    bits: u64,
+    byte_start: u32,
+    byte_end: u32,
+) {
+    let result = with_state_mut(|state| {
+        (
+            state.object_set(handle, index, bits),
+            state.object_len(handle),
+        )
+    });
+    if let (Err(IndexBoundsError), len) = result {
+        let msg = if index < 0 {
+            format!(
+                "índice de campo negativo `{index}` no admitido en asignación (nº de campos {len})"
+            )
+        } else {
+            format!("índice de campo `{index}` fuera de rango para {len} campo(s)")
+        };
+        abort_with_diagnostic(
+            codes::E6003_INDEX_OUT_OF_BOUNDS,
+            &msg,
+            "índice fuera de los límites del objeto",
+            byte_start,
+            byte_end,
+        );
+    }
+}
+
 /// Allocates an immutable tuple of `len` elements in the arena.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
@@ -832,5 +913,17 @@ mod tests {
         let r_desc = st.alloc_range(10, 0, -3).expect("alloc");
         assert_eq!(st.range_len(r_desc), 4); // 10, 7, 4, 1
         assert_eq!(st.range_get(r_desc, 3), 1);
+
+        let obj = st.alloc_object(2).expect("alloc object");
+        assert_eq!(st.object_len(obj), 2);
+        assert_eq!(st.object_get(obj, 0), Ok(0));
+        assert!(st.object_set(obj, 0, 42).is_ok());
+        assert!(st.object_set(obj, 1, s3).is_ok());
+        assert_eq!(st.object_get(obj, 0), Ok(42));
+        assert_eq!(st.object_get(obj, 1), Ok(s3));
+        assert!(st.object_get(obj, -1).is_err());
+        assert!(st.object_get(obj, 2).is_err());
+        assert!(st.object_get(999, 0).is_err());
+        assert!(st.object_set(obj, 2, 0).is_err());
     }
 }

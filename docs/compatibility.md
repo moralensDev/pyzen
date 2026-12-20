@@ -61,6 +61,7 @@ Pyzen 0.1 están implementadas y verificadas en ejecución nativa autónoma**
 | `print`, `eprint`, `len`, `range`, `int`, `float`, `str`, `input` | Especificado | Sí (Ejecutable nativo) |
 | Biblioteca estándar Fase 11 (`parse_*`, `ord`/`chr`, `str_*`, `list_*`, `tuple_to_list`, `abs`/`min`/`max`/`sum`/`pow_*`/`sqrt`/`floor`/`ceil`/`round`/`clamp_*`, `assert_true`/`panic`, `*_file`) | Especificado | Sí (Ejecutable nativo, ver [stdlib.md](stdlib.md)) |
 | Módulos e importaciones Fase 12 (`import a.b [as c]`, `from a.b import x [as y]`, visibilidad `_`, `[dependencies]`, `pyzen.lock`) | Especificado | Sí (Ejecutable nativo, ver [modules.md](modules.md)) |
+| Clases Fase 13 (`class`, campos tipados, `__init__`, métodos, `self`, `obj.campo`, visibilidad `_`) | Especificado | Sí (Ejecutable nativo, sin herencia) |
 | Comentarios de línea | Especificado | Sí (Ejecutable nativo) |
 | Indentación con espacios o tabuladores | Especificado | Sí (Ejecutable nativo) |
 | Continuación implícita dentro de corchetes | Especificado | Sí (Ejecutable nativo) |
@@ -80,7 +81,8 @@ Pyzen 0.1 están implementadas y verificadas en ejecución nativa autónoma**
 | División `//` | Hacia abajo | Igual | Compatibilidad |
 | Resto `%` | Signo del divisor | Igual | Compatibilidad |
 | `None` | `NoneType` | Tipo `None` sin opcionales | Simplificación |
-| Listas | Mutables y redimensionables | Mutables por índice (`xs[i] = v`) y redimensionables con `list_push` / `list_pop` | Funciones tipadas en 0.1 (métodos en Fase 13) |
+| Listas | Mutables y redimensionables | Mutables por índice (`xs[i] = v`) y redimensionables con `list_push` / `list_pop` | Funciones tipadas en 0.1 |
+| Clases | Completas (herencia, decoradores, `@property`, ...) | Clases simples: campos tipados, `__init__`, métodos de instancia y `self` | Primera fase de POO; despacho estático |
 | Funciones | Objetos de primera clase | No son valores | Backend inicial |
 | Funciones anidadas | Permitidas | No permitidas | Sin cierres |
 | Variables globales en funciones | Visibles (lectura sin `global`) | Lectura permitida; escritura crea local | Igual que Python sin `global`, verificando asignación definida |
@@ -117,12 +119,11 @@ No se admiten, aunque existen en Python:
 - `del`
 - `global`, `nonlocal`
 - `raise`, `try`, `except`, `finally`
-- `class`
+- Herencia, clases anidadas, decoradores de clase y métodos estáticos/de clase (las clases simples sí se admiten desde la Fase 13)
 - `from m import *`, importaciones relativas (`from .m import x`) e `import` dentro de bloques (`import` y `from ... import` de nivel superior sí se admiten desde Fase 12)
 - `pass` sí se admite; `...` (Ellipsis) no
 - `;` (punto y coma)
 - Continuación con `\`
-- Atributos sobre objetos de usuario `obj.campo` (se admite calificación de módulos `mod.simbolo`; clases en Fase 13)
 - Slices `x[a:b]`
 - Desempaquetado `a, b = ...`
 - Comprensiones de listas, diccionarios y conjuntos

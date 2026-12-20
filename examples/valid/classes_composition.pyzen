@@ -1,0 +1,44 @@
+# Clases compuestas: campos de tipo clase, listas de objetos y referencias.
+class Punto:
+    x: int
+    y: int
+
+    def __init__(self, x: int, y: int) -> None:
+        self.x = x
+        self.y = y
+
+    def suma(self) -> int:
+        return self.x + self.y
+
+class Linea:
+    inicio: Punto
+    fin: Punto
+    etiquetas: list[str]
+
+    def __init__(self, a: Punto, b: Punto) -> None:
+        self.inicio = a
+        self.fin = b
+        self.etiquetas = ["linea"]
+
+    def longitud_manhattan(self) -> int:
+        dx: int = self.fin.x - self.inicio.x
+        dy: int = self.fin.y - self.inicio.y
+        return abs(dx) + abs(dy)
+
+class Vacia:
+    pass
+
+a: Punto = Punto(1, 2)
+b: Punto = Punto(4, 6)
+l: Linea = Linea(a, b)
+print(l.longitud_manhattan())
+print(l.inicio.suma())
+l.inicio.x = 10
+print(l.longitud_manhattan())
+
+puntos: list[Punto] = [a, b]
+print(puntos[1].suma())
+print(l.etiquetas[0])
+
+v: Vacia = Vacia()
+print("vacia")

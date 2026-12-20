@@ -1,0 +1,9 @@
+# Esperado: E0309
+class A:
+    x: int
+
+    def __init__(self, x: int) -> None:
+        self.x = x
+
+
+a: A = A()

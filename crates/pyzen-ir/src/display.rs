@@ -219,6 +219,28 @@ fn fmt_inst(f: &mut fmt::Formatter<'_>, kind: &InstKind, func: &IrFunction) -> f
             fmt_temp_def(f, *dst, func)?;
             write!(f, "tuple_get %{}.{index}", tuple.0)
         }
+        InstKind::ObjectNew {
+            dst,
+            class,
+            field_tys,
+        } => {
+            fmt_temp_def(f, *dst, func)?;
+            write!(f, "object_new {class}[{}]", field_tys.len())
+        }
+        InstKind::ObjectGet {
+            dst, object, field, ..
+        } => {
+            fmt_temp_def(f, *dst, func)?;
+            write!(f, "object_get %{}.{field}", object.0)
+        }
+        InstKind::ObjectSet {
+            object,
+            field,
+            value,
+            ..
+        } => {
+            write!(f, "object_set %{}.{field}, %{}", object.0, value.0)
+        }
         InstKind::Call {
             dst,
             func: FuncId(fid),

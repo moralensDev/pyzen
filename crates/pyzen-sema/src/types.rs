@@ -5,6 +5,33 @@ use std::fmt;
 
 use pyzen_source::Span;
 
+/// Canonical identity of a user-defined `class` across modules (Phase 13).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ClassId {
+    /// Logical dotted module path where the class is defined (`""` for the entry module).
+    pub module: String,
+    /// Unqualified class identifier (`"Usuario"`).
+    pub name: String,
+}
+
+impl ClassId {
+    /// Canonical IR class identifier (`"Usuario"` for entry module, `"modelos::Usuario"` for imported).
+    #[must_use]
+    pub fn canonical_ir_name(&self) -> String {
+        if self.module.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{}::{}", self.module, self.name)
+        }
+    }
+
+    /// Canonical IR function name for `method` on this class (`"Usuario.obtener_edad"` or `"modelos::Usuario.obtener_edad"`).
+    #[must_use]
+    pub fn canonical_method_ir_name(&self, method: &str) -> String {
+        format!("{}.{method}", self.canonical_ir_name())
+    }
+}
+
 /// Static type representation in Pyzen 0.1.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Type {
@@ -24,6 +51,8 @@ pub enum Type {
     Tuple(Vec<Type>),
     /// Arithmetic integer sequence (`range`).
     Range,
+    /// Instance of a user-defined `class` (Phase 13).
+    Class(ClassId),
     /// Internal recovery sentinel after a type/syntax error; never valid in codegen.
     Error,
 }
@@ -42,7 +71,13 @@ impl Type {
             Self::Error => true,
             Self::List(inner) => inner.contains_error(),
             Self::Tuple(items) => items.iter().any(Self::contains_error),
-            Self::Int | Self::Float | Self::Bool | Self::Str | Self::None | Self::Range => false,
+            Self::Int
+            | Self::Float
+            | Self::Bool
+            | Self::Str
+            | Self::None
+            | Self::Range
+            | Self::Class(_) => false,
         }
     }
 
@@ -65,6 +100,13 @@ impl Type {
                 format!("tuple[{inner}]")
             }
             Self::Range => "range".to_owned(),
+            Self::Class(id) => {
+                if id.module.is_empty() {
+                    id.name.clone()
+                } else {
+                    format!("{}.{}", id.module, id.name)
+                }
+            }
             Self::Error => "<error>".to_owned(),
         }
     }
@@ -329,6 +371,69 @@ impl QualifiedSymbol {
     }
 }
 
+/// Metadata for a single declared field on a user-defined `class`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassFieldInfo {
+    /// Field identifier.
+    pub name: String,
+    /// Resolved static type of the field.
+    pub ty: Type,
+    /// Zero-based slot index inside the object arena allocation.
+    pub index: usize,
+    /// Declaration span.
+    pub span: Span,
+}
+
+/// Complete resolved schema of a user-defined `class` (Phase 13).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassInfo {
+    /// Canonical class identity.
+    pub id: ClassId,
+    /// Declared instance fields in slot order (`0..fields.len()`).
+    pub fields: Vec<ClassFieldInfo>,
+    /// Fast lookup from field name to slot index.
+    pub field_indices: BTreeMap<String, usize>,
+    /// Whether the class defines an explicit `__init__` constructor.
+    pub has_init: bool,
+    /// Positional `(name, type)` parameters expected by `Class(...)` (excluding `self`).
+    pub init_params: Vec<(String, Type)>,
+    /// Instance method signatures indexed by method name (parameters exclude `self`).
+    pub methods: BTreeMap<String, FuncSig>,
+    /// Span of the class identifier in `class Name:`.
+    pub name_span: Span,
+}
+
+/// Resolved object construction call (`Usuario(...)` or `modelos.Usuario(...)`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedConstruction {
+    /// Target class being instantiated.
+    pub class_id: ClassId,
+    /// Field types in slot order (`0..n`).
+    pub field_types: Vec<Type>,
+    /// Whether `<class>.__init__` must be invoked after arena allocation.
+    pub has_init: bool,
+}
+
+/// Resolved instance method call (`u.obtener_edad(...)`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedMethodCall {
+    /// Receiver's static class identity.
+    pub class_id: ClassId,
+    /// Target method name on `class_id`.
+    pub method_name: String,
+}
+
+/// Resolved instance field read or write (`self.edad`, `u.edad = 31`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedFieldAccess {
+    /// Receiver's static class identity.
+    pub class_id: ClassId,
+    /// Zero-based field slot index.
+    pub field_index: usize,
+    /// Static type of the accessed field.
+    pub field_ty: Type,
+}
+
 /// Semantic summary produced after type-checking a program.
 ///
 /// Serves as the typed symbol table contract for IR lowering.
@@ -340,8 +445,20 @@ pub struct SemanticModel {
     pub functions: BTreeMap<String, FuncSig>,
     /// Local symbol tables for each top-level function indexed by function name.
     pub function_locals: BTreeMap<String, BTreeMap<String, VarSymbol>>,
+    /// User-defined classes declared in this module indexed by class name.
+    pub classes: BTreeMap<String, ClassInfo>,
+    /// Local symbol tables for each class method indexed by `"ClassName.method_name"`.
+    pub method_locals: BTreeMap<String, BTreeMap<String, VarSymbol>>,
     /// Cross-module function calls indexed by call expression [`Span`].
     pub resolved_calls: BTreeMap<Span, QualifiedSymbol>,
     /// Cross-module global variable reads indexed by expression [`Span`].
     pub resolved_attrs: BTreeMap<Span, QualifiedSymbol>,
+    /// Class instantiation calls (`Clase(...)` / `mod.Clase(...)`) indexed by call [`Span`].
+    pub resolved_constructions: BTreeMap<Span, ResolvedConstruction>,
+    /// Instance method calls (`obj.metodo(...)`) indexed by call [`Span`].
+    pub resolved_method_calls: BTreeMap<Span, ResolvedMethodCall>,
+    /// Instance field reads (`obj.campo`) indexed by expression [`Span`].
+    pub resolved_field_gets: BTreeMap<Span, ResolvedFieldAccess>,
+    /// Instance field writes (`obj.campo = valor`) indexed by target `obj.campo` [`Span`].
+    pub resolved_field_sets: BTreeMap<Span, ResolvedFieldAccess>,
 }

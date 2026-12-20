@@ -148,6 +148,12 @@ pub enum RuntimeSymbol {
     ListSlice,
     /// `uint64_t pyzen_rt_tuple_to_list(uint64_t, uint32_t, uint32_t)`
     TupleToList,
+    /// `uint64_t pyzen_rt_object_new(int64_t, uint32_t, uint32_t)`
+    ObjectNew,
+    /// `uint64_t pyzen_rt_object_get(uint64_t, int64_t, uint32_t, uint32_t)`
+    ObjectGet,
+    /// `void pyzen_rt_object_set(uint64_t, int64_t, uint64_t, uint32_t, uint32_t)`
+    ObjectSet,
     /// `int64_t pyzen_rt_abs_int(int64_t, uint32_t, uint32_t)`
     AbsInt,
     /// `double pyzen_rt_min_float(double, double)`
@@ -241,6 +247,9 @@ impl RuntimeSymbol {
         Self::ListConcat,
         Self::ListSlice,
         Self::TupleToList,
+        Self::ObjectNew,
+        Self::ObjectGet,
+        Self::ObjectSet,
         Self::AbsInt,
         Self::MinFloat,
         Self::MaxFloat,
@@ -316,6 +325,9 @@ impl RuntimeSymbol {
             Self::ListConcat => "pyzen_rt_list_concat",
             Self::ListSlice => "pyzen_rt_list_slice",
             Self::TupleToList => "pyzen_rt_tuple_to_list",
+            Self::ObjectNew => "pyzen_rt_object_new",
+            Self::ObjectGet => "pyzen_rt_object_get",
+            Self::ObjectSet => "pyzen_rt_object_set",
             Self::AbsInt => "pyzen_rt_abs_int",
             Self::MinFloat => "pyzen_rt_min_float",
             Self::MaxFloat => "pyzen_rt_max_float",
@@ -370,6 +382,7 @@ impl RuntimeSymbol {
             }
             Self::StrConcat
             | Self::ListGet
+            | Self::ObjectGet
             | Self::StrSplit
             | Self::StrJoin
             | Self::ListConcat
@@ -404,6 +417,7 @@ impl RuntimeSymbol {
             }
             Self::StrFromInt
             | Self::ListNew
+            | Self::ObjectNew
             | Self::TupleNew
             | Self::ParseInt
             | Self::Ord
@@ -450,7 +464,7 @@ impl RuntimeSymbol {
                 sig.params.push(AbiParam::new(types::I32));
                 sig.returns.push(AbiParam::new(types::I64));
             }
-            Self::ListSet => {
+            Self::ListSet | Self::ObjectSet => {
                 sig.params.push(AbiParam::new(types::I64));
                 sig.params.push(AbiParam::new(types::I64));
                 sig.params.push(AbiParam::new(types::I64));
@@ -520,9 +534,12 @@ impl RuntimeSymbol {
 #[must_use]
 pub const fn clif_type(ty: &IrType) -> ClifType {
     match ty {
-        IrType::Int | IrType::Str | IrType::List(_) | IrType::Tuple(_) | IrType::Range => {
-            types::I64
-        }
+        IrType::Int
+        | IrType::Str
+        | IrType::List(_)
+        | IrType::Tuple(_)
+        | IrType::Range
+        | IrType::Class(_) => types::I64,
         IrType::Float => types::F64,
         IrType::Bool | IrType::Unit => types::I8,
     }
@@ -537,7 +554,8 @@ pub const fn storage_size_bytes(ty: &IrType) -> usize {
         | IrType::Str
         | IrType::List(_)
         | IrType::Tuple(_)
-        | IrType::Range => 8,
+        | IrType::Range
+        | IrType::Class(_) => 8,
         IrType::Bool | IrType::Unit => 1,
     }
 }

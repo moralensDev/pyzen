@@ -1,4 +1,4 @@
-//! End-to-end Phase 8 verification: compiles all 28 valid Pyzen examples and
+//! End-to-end Phase 8 verification: compiles all 30 valid Pyzen examples and
 //! all 7 runtime-error examples into standalone native executables linked with
 //! `libpyzen_runtime.a`, then executes them from `/tmp` with an empty
 //! environment (`env_clear()`) to prove zero dependency on Python or on the
@@ -79,7 +79,7 @@ fn compile_and_run_standalone(
 }
 
 #[test]
-fn compiles_and_executes_all_28_valid_examples_as_standalone_binaries() {
+fn compiles_and_executes_all_valid_examples_as_standalone_binaries() {
     let valid_dir = repo_root().join("examples").join("valid");
 
     let exact_expected: BTreeMap<&str, &str> = BTreeMap::from([
@@ -114,6 +114,8 @@ fn compiles_and_executes_all_28_valid_examples_as_standalone_binaries() {
         ("tuples.pyzen", "3\n4\nPyzen\n1\n2\n"),
         ("unary.pyzen", "-5\n5\n"),
         ("variables.pyzen", "1\nlisto\nTrue\n"),
+        ("classes.pyzen", "30\n31\nAna:31\nTrue\nTrue\n"),
+        ("classes_composition.pyzen", "7\n3\n10\n10\nlinea\nvacia\n"),
     ]);
 
     let mut count = 0usize;
@@ -157,8 +159,8 @@ fn compiles_and_executes_all_28_valid_examples_as_standalone_binaries() {
     }
 
     assert_eq!(
-        count, 28,
-        "expected all 28 valid examples to execute natively"
+        count, 30,
+        "expected all 30 valid examples to execute natively"
     );
 }
 

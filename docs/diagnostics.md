@@ -100,6 +100,7 @@ obsoleto; no se asigna su código a otro significado.
 | `E2010` | Ciclo de importación entre módulos |
 | `E2011` | Acceso o importación de símbolo privado (`_`) |
 | `E2012` | Dependencia local o versión SemVer no válida en `pyzen.toml` |
+| `E2013` | Campo de clase no inicializado en todas las rutas |
 
 ### 3.4. Tipos (`E03xx`)
 
@@ -121,6 +122,8 @@ obsoleto; no se asigna su código a otro significado.
 | `E0315` | No se puede inferir el tipo de una lista vacía |
 | `E0316` | Tipo no iterable |
 | `E0317` | Comparación no admitida para el tipo |
+| `E0318` | Miembro (campo o método) desconocido |
+| `E0319` | `self` ausente o con tipo incorrecto en un método |
 
 ### 3.5. IR (`E4xxx`)
 

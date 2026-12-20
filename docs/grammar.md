@@ -24,7 +24,7 @@ simple_stmt    = import_stmt NEWLINE
                | break_stmt NEWLINE
                | continue_stmt NEWLINE ;
 
-compound_stmt  = if_stmt | while_stmt | for_stmt | funcdef ;
+compound_stmt  = if_stmt | while_stmt | for_stmt | funcdef | classdef ;
 
 block          = NEWLINE INDENT { statement } DEDENT ;
 ```
@@ -48,7 +48,8 @@ dotted_name      = NAME { "." NAME } ;
 
 assignment     = NAME ":" type [ "=" expression ]
                | NAME "=" expression
-               | postfix "[" expression "]" "=" expression ;
+               | postfix "[" expression "]" "=" expression
+               | postfix "." NAME "=" expression ;
 
 expression_stmt = call_or_method ;
 
@@ -85,12 +86,25 @@ funcdef        = "def" NAME "(" [ parameters ] ")" "->" type ":" block ;
 
 parameters     = parameter { "," parameter } [ "," ] ;
 parameter      = NAME ":" type ;
+
+classdef       = "class" NAME ":" class_block ;
+class_block    = NEWLINE INDENT { class_item } DEDENT ;
+class_item     = field_decl NEWLINE
+               | methoddef
+               | pass_stmt NEWLINE ;
+field_decl     = NAME ":" type ;
+methoddef      = "def" NAME "(" [ method_parameters ] ")" "->" type ":" block ;
+method_parameters = [ "self" [ ":" type ] [ "," ] ] parameters ;
 ```
 
 - No hay `else` en `while` ni en `for`.
 - No hay valores por defecto, `*args`, `**kwargs`, decoradores ni funciones
   anidadas.
 - La flecha `->` y el tipo de retorno son obligatorios.
+- `class` solo se permite en el nivel superior del módulo; no hay herencia,
+  clases anidadas ni decoradores.
+- En un método de instancia, `self` debe ser el primer parámetro. Los campos se
+  declaran con tipo obligatorio y se inicializan dentro de `__init__`.
 
 ## 4. Tipos
 
@@ -98,7 +112,7 @@ parameter      = NAME ":" type ;
 type           = "None"
                | "list" "[" type "]"
                | "tuple" "[" [ type { "," type } ] "]"
-               | NAME ;
+               | NAME { "." NAME } ;
 ```
 
 - `int`, `float`, `bool`, `str` y `range` son nombres de tipo integrados.

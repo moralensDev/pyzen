@@ -776,6 +776,53 @@ impl BlockTranslator<'_, '_> {
                 temps.insert(*dst, val);
             }
 
+            InstKind::ObjectNew { dst, field_tys, .. } => {
+                let len_val = self
+                    .builder
+                    .ins()
+                    .iconst(types::I64, i64::try_from(field_tys.len()).unwrap_or(0));
+                let fref = self.rt_ref_map[&RuntimeSymbol::ObjectNew];
+                let call = self.builder.ins().call(fref, &[len_val, s_start, s_end]);
+                let handle = self.builder.inst_results(call)[0];
+                temps.insert(*dst, handle);
+            }
+
+            InstKind::ObjectGet {
+                dst, object, field, ..
+            } => {
+                let idx_val = self
+                    .builder
+                    .ins()
+                    .iconst(types::I64, i64::try_from(*field).unwrap_or(0));
+                let fref = self.rt_ref_map[&RuntimeSymbol::ObjectGet];
+                let call = self
+                    .builder
+                    .ins()
+                    .call(fref, &[temps[object], idx_val, s_start, s_end]);
+                let bits = self.builder.inst_results(call)[0];
+                let dst_ty = self.func.temps[dst.0 as usize].clone();
+                let val = self.unpack_from_u64_bits(bits, &dst_ty);
+                temps.insert(*dst, val);
+            }
+
+            InstKind::ObjectSet {
+                object,
+                field,
+                value,
+                ..
+            } => {
+                let val_ty = self.func.temps[value.0 as usize].clone();
+                let bits = self.pack_to_u64_bits(temps[value], &val_ty);
+                let idx_val = self
+                    .builder
+                    .ins()
+                    .iconst(types::I64, i64::try_from(*field).unwrap_or(0));
+                let fref = self.rt_ref_map[&RuntimeSymbol::ObjectSet];
+                self.builder
+                    .ins()
+                    .call(fref, &[temps[object], idx_val, bits, s_start, s_end]);
+            }
+
             InstKind::Call {
                 dst,
                 func: callee_id,
@@ -1073,7 +1120,12 @@ impl BlockTranslator<'_, '_> {
 
     fn pack_to_u64_bits(&mut self, val: Value, ty: &IrType) -> Value {
         match ty {
-            IrType::Int | IrType::Str | IrType::List(_) | IrType::Tuple(_) | IrType::Range => val,
+            IrType::Int
+            | IrType::Str
+            | IrType::List(_)
+            | IrType::Tuple(_)
+            | IrType::Range
+            | IrType::Class(_) => val,
             IrType::Float => self.builder.ins().bitcast(types::I64, MemFlags::new(), val),
             IrType::Bool | IrType::Unit => self.builder.ins().uextend(types::I64, val),
         }
@@ -1081,7 +1133,12 @@ impl BlockTranslator<'_, '_> {
 
     fn unpack_from_u64_bits(&mut self, bits: Value, ty: &IrType) -> Value {
         match ty {
-            IrType::Int | IrType::Str | IrType::List(_) | IrType::Tuple(_) | IrType::Range => bits,
+            IrType::Int
+            | IrType::Str
+            | IrType::List(_)
+            | IrType::Tuple(_)
+            | IrType::Range
+            | IrType::Class(_) => bits,
             IrType::Float => self
                 .builder
                 .ins()

@@ -1,0 +1,4 @@
+# Esperado: E0319
+class A:
+    def metodo() -> int:
+        return 1

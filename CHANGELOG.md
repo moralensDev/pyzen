@@ -9,6 +9,23 @@ y el proyecto utiliza versionado semántico.
 
 ### Añadido
 
+- Clases y POO (Fase 13):
+  - `class Nombre:` con campos tipados (`campo: Tipo`), métodos de instancia
+    (`def m(self, ...) -> Tipo:`) y `pass`; rechazo explícito de herencia,
+    clases anidadas, decoradores y valores por defecto (`E1007`).
+  - Tipos nominales de clase (`Type::Class`, `ClassId`), anotaciones locales,
+    importadas y cualificadas (`modelos.Usuario`), construcción
+    `Clase(...)` / `mod.Clase(...)`, métodos y acceso/mutación de campos
+    (`obj.campo`, `self.campo`) con despacho estático.
+  - Comprobaciones nuevas: `E2013` (campo no inicializado en todas las rutas de
+    `__init__`), `E0318` (miembro desconocido) y `E0319` (`self` ausente o mal
+    anotado), además de visibilidad `_` (`E2011`).
+  - IR con `IrType::Class` e instrucciones verificadas `ObjectNew`,
+    `ObjectGet` y `ObjectSet`; objetos en la arena del runtime
+    (`pyzen_rt_object_new/get/set`, `E6003`/`E6004`) con empaquetado por tipo de
+    campo.
+  - 2 ejemplos válidos nuevos, 12 casos inválidos, prueba de integración
+    multimódulo y revisión completa en `docs/phase-13-review.md`.
 - Sistema de módulos, paquetes locales y proyectos multimódulo (Fase 12):
   - Sintaxis de importación de nivel superior `import a.b [as alias]` y
     `from a.b import simbolo [as alias], ...` (incluidas listas entre

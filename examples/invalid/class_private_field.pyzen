@@ -1,0 +1,10 @@
+# Esperado: E2011
+class A:
+    _x: int
+
+    def __init__(self) -> None:
+        self._x = 1
+
+
+a: A = A()
+print(a._x)

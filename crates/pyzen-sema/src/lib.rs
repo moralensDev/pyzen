@@ -34,7 +34,10 @@ pub use modules::{
     CheckedModule, FileSystemResolver, InMemoryResolver, LocalDependencyRoot, ModuleDiagnostic,
     ModuleGraphOutput, ModuleResolveError, ModuleResolver, check_module_graph,
 };
-pub use types::{Builtin, FuncSig, QualifiedSymbol, SemanticModel, Type, VarSymbol};
+pub use types::{
+    Builtin, ClassFieldInfo, ClassId, ClassInfo, FuncSig, QualifiedSymbol, ResolvedConstruction,
+    ResolvedFieldAccess, ResolvedMethodCall, SemanticModel, Type, VarSymbol,
+};
 
 /// Full frontend output produced by lexing, parsing, and type-checking a [`SourceFile`].
 #[derive(Clone, Debug)]
@@ -269,6 +272,93 @@ mod tests {
             codes::E0302_TYPE_MISMATCH_ARGUMENT,
         );
         assert_err_code("x: int = parse_int()\n", codes::E0309_WRONG_ARITY);
+    }
+
+    #[test]
+    fn resolves_class_fields_methods_and_constructions() {
+        let out = assert_ok(concat!(
+            "class Usuario:\n",
+            "    nombre: str\n",
+            "    edad: int\n",
+            "    def __init__(self, nombre: str, edad: int) -> None:\n",
+            "        self.nombre = nombre\n",
+            "        self.edad = edad\n",
+            "    def obtener(self) -> int:\n",
+            "        return self.edad\n",
+            "u: Usuario = Usuario(\"Ana\", 30)\n",
+            "u.edad = u.obtener() + 1\n",
+            "print(u.edad)\n",
+        ));
+        let user = &out.model.classes["Usuario"];
+        assert_eq!(user.fields.len(), 2);
+        assert_eq!(user.fields[1].ty, Type::Int);
+        assert!(user.has_init);
+        assert_eq!(user.init_params.len(), 2);
+        assert_eq!(user.methods["obtener"].return_type, Type::Int);
+        assert_eq!(out.model.module_vars["u"].ty, Type::Class(user.id.clone()));
+        assert!(out.model.method_locals.contains_key("Usuario.__init__"));
+        assert_eq!(out.model.resolved_constructions.len(), 1);
+        assert_eq!(out.model.resolved_field_gets.len(), 2);
+        assert_eq!(out.model.resolved_field_sets.len(), 3);
+        assert_eq!(out.model.resolved_method_calls.len(), 1);
+    }
+
+    #[test]
+    fn supports_mutually_recursive_class_types() {
+        assert_ok(concat!(
+            "class A:\n",
+            "    b: B\n",
+            "    def __init__(self, b: B) -> None:\n",
+            "        self.b = b\n",
+            "class B:\n",
+            "    a: A\n",
+            "    def __init__(self, a: A) -> None:\n",
+            "        self.a = a\n",
+        ));
+    }
+
+    #[test]
+    fn rejects_invalid_class_programs() {
+        assert_err_code(
+            "class A:\n    x: int\n    def __init__(self) -> None:\n        pass\n",
+            codes::E2013_UNINITIALIZED_FIELD,
+        );
+        assert_err_code(
+            "class A:\n    def f() -> int:\n        return 1\n",
+            codes::E0319_INVALID_SELF,
+        );
+        assert_err_code(
+            concat!(
+                "class A:\n",
+                "    x: int\n",
+                "    def __init__(self) -> None:\n",
+                "        self.x = 1\n",
+                "a: A = A()\n",
+                "print(a.z)\n",
+            ),
+            codes::E0318_UNKNOWN_MEMBER,
+        );
+        assert_err_code(
+            concat!(
+                "class A:\n",
+                "    x: int\n",
+                "    def __init__(self, x: int) -> None:\n",
+                "        self.x = x\n",
+                "a: A = A(\"no\")\n",
+            ),
+            codes::E0302_TYPE_MISMATCH_ARGUMENT,
+        );
+        assert_err_code(
+            concat!(
+                "class A:\n",
+                "    _x: int\n",
+                "    def __init__(self) -> None:\n",
+                "        self._x = 1\n",
+                "a: A = A()\n",
+                "print(a._x)\n",
+            ),
+            codes::E2011_PRIVATE_SYMBOL,
+        );
     }
 
     #[test]

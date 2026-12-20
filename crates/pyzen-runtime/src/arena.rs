@@ -49,6 +49,7 @@ pub struct RuntimeState {
     lists: Vec<Vec<u64>>,
     tuples: Vec<Vec<u64>>,
     ranges: Vec<RangeVal>,
+    objects: Vec<Vec<u64>>,
 }
 
 impl Default for RuntimeState {
@@ -73,6 +74,7 @@ impl RuntimeState {
                 step: 1,
                 len: 0,
             }],
+            objects: vec![Vec::new()],
         }
     }
 
@@ -202,6 +204,56 @@ impl RuntimeState {
         let slot = slots.get_mut(idx).ok_or(IndexBoundsError)?;
         *slot = bits;
         Ok(())
+    }
+
+    /// Allocates a class instance with `len` zeroed 64-bit field slots (`None` on OOM).
+    pub fn alloc_object(&mut self, len: usize) -> Option<u64> {
+        self.objects.try_reserve(1).ok()?;
+        let mut slots = Vec::new();
+        slots.try_reserve_exact(len).ok()?;
+        slots.resize(len, 0);
+        let handle = u64::try_from(self.objects.len()).ok()?;
+        self.objects.push(slots);
+        Some(handle)
+    }
+
+    /// Reads field `index` from object `handle` ([`IndexBoundsError`] if negative or out of range).
+    pub fn object_get(&self, handle: u64, index: i64) -> Result<u64, IndexBoundsError> {
+        if index < 0 {
+            return Err(IndexBoundsError);
+        }
+        let idx = usize::try_from(index).map_err(|_| IndexBoundsError)?;
+        let obj_idx = usize::try_from(handle).map_err(|_| IndexBoundsError)?;
+        let slots = self.objects.get(obj_idx).ok_or(IndexBoundsError)?;
+        slots.get(idx).copied().ok_or(IndexBoundsError)
+    }
+
+    /// Writes `bits` into field `index` of object `handle` ([`IndexBoundsError`] if out of range).
+    pub fn object_set(
+        &mut self,
+        handle: u64,
+        index: i64,
+        bits: u64,
+    ) -> Result<(), IndexBoundsError> {
+        if index < 0 {
+            return Err(IndexBoundsError);
+        }
+        let idx = usize::try_from(index).map_err(|_| IndexBoundsError)?;
+        let obj_idx = usize::try_from(handle).map_err(|_| IndexBoundsError)?;
+        let slots = self.objects.get_mut(obj_idx).ok_or(IndexBoundsError)?;
+        let slot = slots.get_mut(idx).ok_or(IndexBoundsError)?;
+        *slot = bits;
+        Ok(())
+    }
+
+    /// Returns the field count of object `handle` (0 for unknown handles).
+    #[must_use]
+    pub fn object_len(&self, handle: u64) -> i64 {
+        usize::try_from(handle)
+            .ok()
+            .and_then(|idx| self.objects.get(idx))
+            .and_then(|v| i64::try_from(v.len()).ok())
+            .unwrap_or(0)
     }
 
     /// Allocates a mutable list initialized from an existing vector of 64-bit slots (`None` on OOM).

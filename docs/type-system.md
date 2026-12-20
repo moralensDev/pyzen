@@ -717,7 +717,8 @@ La forma correcta es `float(x) + y`.
 - No hay tipos opcionales.
 - No hay uniones.
 - No hay genéricos de usuario.
-- No hay clases ni métodos.
+- Las clases son nominales y sin herencia: no hay subtipos entre clases.
+- No hay métodos estáticos, de clase ni propiedades.
 - No hay funciones de primera clase.
 - No hay conversiones implícitas.
 - No hay `Any`, `Unknown` ni escape de tipos.

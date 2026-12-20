@@ -1,0 +1,7 @@
+# Esperado: E0303
+class A:
+    x: int
+
+    def __init__(self) -> int:
+        self.x = 1
+        return 1

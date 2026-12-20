@@ -1,0 +1,8 @@
+# Esperado: E0317
+class A:
+    pass
+
+
+a: A = A()
+b: A = A()
+print(a == b)

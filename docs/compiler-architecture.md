@@ -160,8 +160,10 @@ Responsabilidad:
 
 ### 3.2. Fases posteriores sobre las crates existentes
 
-Las Fases 11 a 18 ampliarán el compilador con biblioteca estándar, módulos
-múltiples, clases, extensiones de editores (VS Code / PyCharm) e instaladores.
+Las Fases 11 a 13 añadieron biblioteca estándar, módulos múltiples y clases
+(esquema de campos, métodos, `self`, objetos en la arena). Las Fases 14 a 18
+completarán estabilidad, extensiones de editores (VS Code / PyCharm),
+distribución e instaladores.
 
 ## 4. Flujo de datos
 

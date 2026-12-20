@@ -1,0 +1,10 @@
+# Esperado: E2013
+class Caja:
+    valor: int
+
+    def __init__(self) -> None:
+        print(self.valor)
+        self.valor = 1
+
+
+c: Caja = Caja()

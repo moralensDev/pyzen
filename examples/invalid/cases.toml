@@ -263,3 +263,51 @@ codes = ["E0305"]
 path = "wrong_arity.pyzen"
 codes = ["E0309"]
 
+
+[[case]]
+path = "class_uninitialized_field.pyzen"
+codes = ["E2013"]
+
+[[case]]
+path = "class_field_read_before_init.pyzen"
+codes = ["E2013"]
+
+[[case]]
+path = "class_unknown_member.pyzen"
+codes = ["E0318"]
+
+[[case]]
+path = "class_missing_self.pyzen"
+codes = ["E0319"]
+
+[[case]]
+path = "class_field_type_mismatch.pyzen"
+codes = ["E0301"]
+
+[[case]]
+path = "class_constructor_arg.pyzen"
+codes = ["E0302"]
+
+[[case]]
+path = "class_constructor_arity.pyzen"
+codes = ["E0309"]
+
+[[case]]
+path = "class_duplicate_field.pyzen"
+codes = ["E2002"]
+
+[[case]]
+path = "class_as_value.pyzen"
+codes = ["E2008"]
+
+[[case]]
+path = "class_comparison.pyzen"
+codes = ["E0317"]
+
+[[case]]
+path = "class_private_field.pyzen"
+codes = ["E2011"]
+
+[[case]]
+path = "class_init_returns_value.pyzen"
+codes = ["E0303"]

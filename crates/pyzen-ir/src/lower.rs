@@ -134,6 +134,41 @@ fn lower_units(units: &[LowerUnit<'_>]) -> Result<IrModule, Vec<Diagnostic>> {
 
     for unit in units {
         for stmt in &unit.program.statements {
+            if let StmtKind::ClassDef { name, methods, .. } = &stmt.kind
+                && let Some(info) = unit.model.classes.get(&name.name)
+            {
+                for method in methods {
+                    let Some(sig) = info.methods.get(&method.name.name) else {
+                        continue;
+                    };
+                    let qname = info.id.canonical_method_ir_name(&method.name.name);
+                    let Some(ret_ir) = convert_sema_type(&sig.return_type) else {
+                        diagnostics.push(
+                            Diagnostic::error(
+                                codes::E4001_INVALID_IR,
+                                format!("tipo de retorno inválido en el método `{qname}`"),
+                            )
+                            .with_label(method.name.span, "no traducible a IR"),
+                        );
+                        continue;
+                    };
+                    let mut param_tys = Vec::with_capacity(sig.params.len() + 1);
+                    if method.has_self {
+                        param_tys.push(IrType::Class(info.id.canonical_ir_name()));
+                    }
+                    for (_, pty) in &sig.params {
+                        if let Some(irty) = convert_sema_type(pty) {
+                            param_tys.push(irty);
+                        }
+                    }
+                    let fid = FuncId(next_func_idx);
+                    next_func_idx += 1;
+                    func_map.insert(qname, (fid, param_tys, ret_ir));
+                }
+            }
+        }
+
+        for stmt in &unit.program.statements {
             if let StmtKind::FuncDef { name, .. } = &stmt.kind
                 && let Some(sig) = unit.model.functions.get(&name.name)
             {
@@ -191,7 +226,10 @@ fn lower_units(units: &[LowerUnit<'_>]) -> Result<IrModule, Vec<Diagnostic>> {
         for stmt in &unit.program.statements {
             if matches!(
                 stmt.kind,
-                StmtKind::FuncDef { .. } | StmtKind::Import { .. } | StmtKind::FromImport { .. }
+                StmtKind::FuncDef { .. }
+                    | StmtKind::ClassDef { .. }
+                    | StmtKind::Import { .. }
+                    | StmtKind::FromImport { .. }
             ) {
                 continue;
             }
@@ -216,7 +254,7 @@ fn lower_units(units: &[LowerUnit<'_>]) -> Result<IrModule, Vec<Diagnostic>> {
             } = &stmt.kind
             {
                 let qname = qualify_symbol(unit.mod_id, &name.name);
-                let Some((fid, _, ret_ty)) = ctx.func_map.get(&qname).cloned() else {
+                let Some((fid, param_tys, ret_ty)) = ctx.func_map.get(&qname).cloned() else {
                     continue;
                 };
                 let mut fn_builder = FunctionBuilder::new(
@@ -232,10 +270,8 @@ fn lower_units(units: &[LowerUnit<'_>]) -> Result<IrModule, Vec<Diagnostic>> {
                 );
 
                 // Register parameters and pre-allocate user locals from SemanticModel.
-                for param in params {
-                    if let Some(pty) = resolve_ast_type(&param.ty) {
-                        fn_builder.add_param(&param.name.name, pty);
-                    }
+                for (param, pty) in params.iter().zip(param_tys.iter()) {
+                    fn_builder.add_param(&param.name.name, pty.clone());
                 }
                 if let Some(locals_table) = unit.model.function_locals.get(&name.name) {
                     for (local_name, sym) in locals_table {
@@ -271,9 +307,85 @@ fn lower_units(units: &[LowerUnit<'_>]) -> Result<IrModule, Vec<Diagnostic>> {
         }
     }
 
+    // 5. Lower every class method as an ordinary IR function named `<Clase>.<metodo>`.
+    for unit in units {
+        for stmt in &unit.program.statements {
+            let StmtKind::ClassDef { name, methods, .. } = &stmt.kind else {
+                continue;
+            };
+            let Some(info) = unit.model.classes.get(&name.name) else {
+                continue;
+            };
+            for method in methods {
+                let qname = info.id.canonical_method_ir_name(&method.name.name);
+                let Some((fid, param_tys, ret_ty)) = ctx.func_map.get(&qname).cloned() else {
+                    continue;
+                };
+                let mut fn_builder = FunctionBuilder::new(
+                    &ctx,
+                    unit.mod_id,
+                    unit.model,
+                    unit.span_offset,
+                    fid,
+                    qname.clone(),
+                    ret_ty.clone(),
+                    method.span,
+                    false,
+                );
+
+                let mut ty_iter = param_tys.iter();
+                if method.has_self {
+                    fn_builder.add_param("self", ty_iter.next().cloned().unwrap_or(IrType::Unit));
+                }
+                for param in &method.params {
+                    fn_builder.add_param(
+                        &param.name.name,
+                        ty_iter.next().cloned().unwrap_or(IrType::Unit),
+                    );
+                }
+
+                let locals_key = format!("{}.{}", name.name, method.name.name);
+                if let Some(locals_table) = unit.model.method_locals.get(&locals_key) {
+                    for (local_name, sym) in locals_table {
+                        if !fn_builder.local_map.contains_key(local_name)
+                            && let Some(lty) = convert_sema_type(&sym.ty)
+                        {
+                            fn_builder.get_or_alloc_user_local(local_name, lty);
+                        }
+                    }
+                }
+
+                fn_builder.lower_block(&method.body);
+
+                if !fn_builder.is_terminated() {
+                    if ret_ty == IrType::Unit {
+                        let unit_tmp = fn_builder.emit_const(ConstValue::Unit, method.body.span);
+                        fn_builder.terminate(Terminator::Return(unit_tmp), method.body.span);
+                    } else {
+                        diagnostics.push(
+                            Diagnostic::error(
+                                codes::E4003_MALFORMED_BLOCK,
+                                format!(
+                                    "bloque final sin terminador en método no unitario `{qname}`"
+                                ),
+                            )
+                            .with_label(method.name.span, "ruta sin `ret` al construir IR"),
+                        );
+                    }
+                }
+
+                functions.push(fn_builder.finish(&mut diagnostics));
+            }
+        }
+    }
+
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
+
+    // FuncIds were reserved in registration order (methods first, then functions),
+    // while functions are lowered grouped by kind; restore the `FuncId == index` invariant.
+    functions.sort_by_key(|f| f.id.0);
 
     Ok(IrModule {
         globals,
@@ -290,6 +402,7 @@ fn convert_sema_type(ty: &Type) -> Option<IrType> {
         Type::Str => Some(IrType::Str),
         Type::None => Some(IrType::Unit),
         Type::Range => Some(IrType::Range),
+        Type::Class(id) => Some(IrType::Class(id.canonical_ir_name())),
         Type::List(inner) => Some(IrType::List(Box::new(convert_sema_type(inner)?))),
         Type::Tuple(items) => {
             let mut out = Vec::with_capacity(items.len());
@@ -321,7 +434,7 @@ fn resolve_ast_type(ty_expr: &TypeExpr) -> Option<IrType> {
             "range" => Some(IrType::Range),
             _ => None,
         },
-        TypeExprKind::Error => None,
+        TypeExprKind::Qualified(_) | TypeExprKind::Error => None,
     }
 }
 
@@ -550,7 +663,10 @@ impl<'a> FunctionBuilder<'a> {
     fn lower_stmt(&mut self, stmt: &Stmt) {
         match &stmt.kind {
             StmtKind::VarDecl { name, ty, value } => {
-                let decl_ty = resolve_ast_type(ty).unwrap_or(IrType::Unit);
+                let decl_ty = self
+                    .lookup_target_type(&name.name)
+                    .or_else(|| resolve_ast_type(ty))
+                    .unwrap_or(IrType::Unit);
                 if let Some(expr) = value {
                     let (val_tmp, _) = self.lower_expr(expr, Some(&decl_ty));
                     self.store_named_binding(&name.name, decl_ty, val_tmp, stmt.span);
@@ -580,6 +696,26 @@ impl<'a> FunctionBuilder<'a> {
                             value: val_tmp,
                         },
                         stmt.span,
+                    );
+                }
+                AssignTarget::Attr { object, span, attr } => {
+                    let Some(field) = self.active_model.resolved_field_sets.get(span).cloned()
+                    else {
+                        let _ = self.lower_expr(object, None);
+                        let _ = self.lower_expr(value, None);
+                        return;
+                    };
+                    let field_ty = convert_sema_type(&field.field_ty).unwrap_or(IrType::Unit);
+                    let (obj_tmp, _) = self.lower_expr(object, None);
+                    let (val_tmp, _) = self.lower_expr(value, Some(&field_ty));
+                    self.emit(
+                        InstKind::ObjectSet {
+                            object: obj_tmp,
+                            field: field.field_index,
+                            value: val_tmp,
+                            field_ty,
+                        },
+                        attr.span,
                     );
                 }
             },
@@ -697,7 +833,10 @@ impl<'a> FunctionBuilder<'a> {
                 self.lower_for_loop(target, iter, body, stmt.span);
             }
 
-            StmtKind::FuncDef { .. } | StmtKind::Import { .. } | StmtKind::FromImport { .. } => {}
+            StmtKind::FuncDef { .. }
+            | StmtKind::ClassDef { .. }
+            | StmtKind::Import { .. }
+            | StmtKind::FromImport { .. } => {}
         }
     }
 
@@ -1041,7 +1180,7 @@ impl<'a> FunctionBuilder<'a> {
                 self.emit_const(ConstValue::Str(s.clone()), expr.span),
                 IrType::Str,
             ),
-            ExprKind::None | ExprKind::Error | ExprKind::Attr { .. } => {
+            ExprKind::None | ExprKind::Error => {
                 (self.emit_const(ConstValue::Unit, expr.span), IrType::Unit)
             }
 
@@ -1049,7 +1188,65 @@ impl<'a> FunctionBuilder<'a> {
 
             ExprKind::Name(ident) => self.load_named_binding(&ident.name, expr.span),
 
-            ExprKind::MethodCall { args, .. } => {
+            ExprKind::Attr { object, .. } => {
+                if let Some(field) = self
+                    .active_model
+                    .resolved_field_gets
+                    .get(&expr.span)
+                    .cloned()
+                {
+                    let field_ty = convert_sema_type(&field.field_ty).unwrap_or(IrType::Unit);
+                    let (obj_tmp, _) = self.lower_expr(object, None);
+                    let dst = self.new_temp(field_ty.clone());
+                    self.emit(
+                        InstKind::ObjectGet {
+                            dst,
+                            object: obj_tmp,
+                            field: field.field_index,
+                            field_ty: field_ty.clone(),
+                        },
+                        expr.span,
+                    );
+                    return (dst, field_ty);
+                }
+                (self.emit_const(ConstValue::Unit, expr.span), IrType::Unit)
+            }
+
+            ExprKind::MethodCall { object, args, .. } => {
+                if let Some(construction) = self
+                    .active_model
+                    .resolved_constructions
+                    .get(&expr.span)
+                    .cloned()
+                {
+                    return self.lower_construction(&construction, args, expr.span);
+                }
+                if let Some(mcall) = self
+                    .active_model
+                    .resolved_method_calls
+                    .get(&expr.span)
+                    .cloned()
+                {
+                    let key = mcall.class_id.canonical_method_ir_name(&mcall.method_name);
+                    if let Some((fid, param_tys, ret_ty)) = self.ctx.func_map.get(&key).cloned() {
+                        let (recv_tmp, _) = self.lower_expr(object, param_tys.first());
+                        let mut arg_tmps = Vec::with_capacity(args.len() + 1);
+                        arg_tmps.push(recv_tmp);
+                        for (arg, expected) in args.iter().zip(param_tys.iter().skip(1)) {
+                            arg_tmps.push(self.lower_expr(arg, Some(expected)).0);
+                        }
+                        let dst = self.new_temp(ret_ty.clone());
+                        self.emit(
+                            InstKind::Call {
+                                dst,
+                                func: fid,
+                                args: arg_tmps,
+                            },
+                            expr.span,
+                        );
+                        return (dst, ret_ty);
+                    }
+                }
                 if let Some(qsym) = self.active_model.resolved_calls.get(&expr.span).cloned()
                     && let Some((fid, param_tys, ret_ty)) =
                         self.ctx.func_map.get(&qsym.canonical_ir_name()).cloned()
@@ -1316,7 +1513,54 @@ impl<'a> FunctionBuilder<'a> {
         }
     }
 
+    fn lower_construction(
+        &mut self,
+        construction: &pyzen_sema::ResolvedConstruction,
+        args: &[Expr],
+        span: Span,
+    ) -> (TempId, IrType) {
+        let class_ty = IrType::Class(construction.class_id.canonical_ir_name());
+        let field_tys: Vec<IrType> = construction
+            .field_types
+            .iter()
+            .map(|ty| convert_sema_type(ty).unwrap_or(IrType::Unit))
+            .collect();
+        let obj_dst = self.new_temp(class_ty.clone());
+        self.emit(
+            InstKind::ObjectNew {
+                dst: obj_dst,
+                class: construction.class_id.canonical_ir_name(),
+                field_tys,
+            },
+            span,
+        );
+
+        if construction.has_init {
+            let key = construction.class_id.canonical_method_ir_name("__init__");
+            if let Some((fid, param_tys, ret_ty)) = self.ctx.func_map.get(&key).cloned() {
+                let mut arg_tmps = Vec::with_capacity(args.len() + 1);
+                arg_tmps.push(obj_dst);
+                for (arg, expected) in args.iter().zip(param_tys.iter().skip(1)) {
+                    arg_tmps.push(self.lower_expr(arg, Some(expected)).0);
+                }
+                let dst = self.new_temp(ret_ty);
+                self.emit(
+                    InstKind::Call {
+                        dst,
+                        func: fid,
+                        args: arg_tmps,
+                    },
+                    span,
+                );
+            }
+        }
+        (obj_dst, class_ty)
+    }
+
     fn lower_call(&mut self, callee: &Ident, args: &[Expr], span: Span) -> (TempId, IrType) {
+        if let Some(construction) = self.active_model.resolved_constructions.get(&span).cloned() {
+            return self.lower_construction(&construction, args, span);
+        }
         if let Some(qsym) = self.active_model.resolved_calls.get(&span).cloned()
             && let Some((fid, param_tys, ret_ty)) =
                 self.ctx.func_map.get(&qsym.canonical_ir_name()).cloned()

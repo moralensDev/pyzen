@@ -174,8 +174,11 @@ Los errores de índice se comprueban en tiempo de ejecución (`E6003`).
 
 ## 8. Evolución futura
 
-Cuando se añadan clases, cierres y referencias mutables, la arena sin
-liberación dejará de ser suficiente. Opciones:
+Las clases (Fase 13) ya usan la arena: cada objeto es una referencia a sus
+campos y puede haber ciclos entre objetos, que la arena no necesita recolectar
+porque no libera memoria hasta el final del proceso. Si se añaden cierres con
+captura o se quiere liberar memoria antes del final, la arena sin liberación
+dejará de ser suficiente. Opciones:
 
 ### 8.1. Conteo de referencias
 
@@ -194,7 +197,7 @@ liberación dejará de ser suficiente. Opciones:
 ### 8.3. Híbrido
 
 - Conteo de referencias para objetos sin ciclos.
-- Colector de ciclos o trazador para clases y cierres.
+- Colector de ciclos o trazador para objetos y cierres.
 - Más complejo, pero puede ser el objetivo a largo plazo.
 
 La decisión se tomará con datos de uso y pruebas, no por moda. Hasta entonces,

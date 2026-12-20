@@ -177,7 +177,7 @@ fn parse_cases_manifest(manifest_text: &str) -> Vec<ManifestCase> {
 }
 
 #[test]
-fn differential_o0_vs_o1_on_all_28_valid_examples() {
+fn differential_o0_vs_o1_on_all_valid_examples() {
     let valid_dir = repo_root().join("examples").join("valid");
     let mut count = 0usize;
 
@@ -201,7 +201,7 @@ fn differential_o0_vs_o1_on_all_28_valid_examples() {
         count += 1;
     }
 
-    assert_eq!(count, 28);
+    assert_eq!(count, 30);
 }
 
 #[test]

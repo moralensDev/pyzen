@@ -27,6 +27,8 @@ pub enum IrType {
     Tuple(Vec<IrType>),
     /// Arithmetic integer sequence `(start, stop, step)`.
     Range,
+    /// Arena-backed instance of a user-defined class identified by its canonical name.
+    Class(String),
 }
 
 impl fmt::Display for IrType {
@@ -49,6 +51,7 @@ impl fmt::Display for IrType {
                 f.write_str("]")
             }
             Self::Range => f.write_str("range"),
+            Self::Class(name) => write!(f, "class[{name}]"),
         }
     }
 }
@@ -540,6 +543,37 @@ pub enum InstKind {
         tuple: TempId,
         /// Compile-time verified field index.
         index: usize,
+    },
+    /// Allocate a class instance with `field_tys.len()` zero-initialized slots in the arena.
+    ObjectNew {
+        /// Destination class-instance temporary.
+        dst: TempId,
+        /// Canonical class name (`Usuario` or `modelos::Usuario`).
+        class: String,
+        /// Static types of the fields in slot order.
+        field_tys: Vec<IrType>,
+    },
+    /// Static-index object field read `obj.campo`.
+    ObjectGet {
+        /// Destination field temporary.
+        dst: TempId,
+        /// Source class-instance temporary.
+        object: TempId,
+        /// Compile-time verified field slot index.
+        field: usize,
+        /// Static type of the read field.
+        field_ty: IrType,
+    },
+    /// Static-index object field write `obj.campo = value`.
+    ObjectSet {
+        /// Target class-instance temporary.
+        object: TempId,
+        /// Compile-time verified field slot index.
+        field: usize,
+        /// Value temporary of the field's static type.
+        value: TempId,
+        /// Static type of the written field.
+        field_ty: IrType,
     },
     /// Direct call to a user-defined IR function.
     Call {

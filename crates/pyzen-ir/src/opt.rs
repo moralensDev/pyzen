@@ -762,6 +762,14 @@ fn remap_inst_operands(kind: &mut InstKind, aliases: &BTreeMap<TempId, TempId>) 
             *list = resolve_alias(*list, aliases);
             *index = resolve_alias(*index, aliases);
         }
+        InstKind::ObjectNew { .. } => {}
+        InstKind::ObjectGet { object, .. } => {
+            *object = resolve_alias(*object, aliases);
+        }
+        InstKind::ObjectSet { object, value, .. } => {
+            *object = resolve_alias(*object, aliases);
+            *value = resolve_alias(*value, aliases);
+        }
         InstKind::ListSet {
             list, index, value, ..
         } => {
@@ -1135,6 +1143,14 @@ fn record_used_temps(kind: &InstKind, live: &mut BTreeSet<TempId>) {
         }
         InstKind::TupleGet { tuple, .. } => {
             live.insert(*tuple);
+        }
+        InstKind::ObjectNew { .. } => {}
+        InstKind::ObjectGet { object, .. } => {
+            live.insert(*object);
+        }
+        InstKind::ObjectSet { object, value, .. } => {
+            live.insert(*object);
+            live.insert(*value);
         }
         InstKind::Call { args, .. } | InstKind::CallBuiltin { args, .. } => {
             for &a in args {

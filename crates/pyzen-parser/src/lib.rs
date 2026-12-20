@@ -227,4 +227,60 @@ mod tests {
                 .any(|s| matches!(&s.kind, StmtKind::VarDecl { name, .. } if name.name == "ok"))
         );
     }
+
+    #[test]
+    fn parses_class_fields_methods_attr_assign_and_rejects_inheritance() {
+        let src = SourceFile::new(
+            "cls.pyzen",
+            concat!(
+                "class Usuario:\n",
+                "    nombre: str\n",
+                "    edad: int\n",
+                "\n",
+                "    def __init__(self, nombre: str, edad: int) -> None:\n",
+                "        self.nombre = nombre\n",
+                "        self.edad = edad\n",
+                "\n",
+                "    def obtener_edad(self) -> int:\n",
+                "        return self.edad\n",
+                "\n",
+                "u: modelos.Usuario = Usuario(\"Ana\", 30)\n",
+                "u.edad = 31\n",
+            ),
+        );
+        let out = parse(&src);
+        assert!(!out.has_errors(), "{:?}", out.diagnostics);
+        assert_eq!(out.program.statements.len(), 3);
+
+        let StmtKind::ClassDef {
+            name,
+            fields,
+            methods,
+        } = &out.program.statements[0].kind
+        else {
+            panic!("expected ClassDef");
+        };
+        assert_eq!(name.name, "Usuario");
+        assert_eq!(fields.len(), 2);
+        assert_eq!(methods.len(), 2);
+        assert!(methods[0].has_self);
+        assert_eq!(methods[0].params.len(), 2);
+
+        assert!(matches!(
+            &out.program.statements[2].kind,
+            StmtKind::Assign {
+                target: AssignTarget::Attr { .. },
+                ..
+            }
+        ));
+
+        let inh = SourceFile::new("inh.pyzen", "class Admin(Usuario):\n    nivel: int\n");
+        let inh_out = parse(&inh);
+        assert!(
+            inh_out
+                .diagnostics
+                .iter()
+                .any(|d| d.code() == codes::E1007_UNSUPPORTED_FEATURE)
+        );
+    }
 }

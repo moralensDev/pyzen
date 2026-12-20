@@ -1,0 +1,6 @@
+# Esperado: E2008
+class A:
+    pass
+
+
+b = A

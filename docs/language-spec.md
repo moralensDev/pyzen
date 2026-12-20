@@ -225,7 +225,11 @@ None
 list[T]
 tuple[T1, T2, ...]
 range
+NombreDeClase
 ```
+
+Una clase declarada con `class` introduce un tipo nominal propio. Cada clase es
+un tipo distinto: dos clases con la misma estructura no son intercambiables.
 
 `range` es un tipo opaco producido por la función incorporada `range`. No se
 puede construir directamente ni indexar en 0.1.
@@ -234,7 +238,7 @@ puede construir directamente ni indexar en 0.1.
 puede contener `None` y un valor de otro tipo a la vez.
 
 No hay tipos de función de primera clase, uniones, intersecciones, alias,
-genéricos definidos por el usuario ni clases en 0.1.
+genéricos definidos por el usuario ni herencia entre clases.
 
 ### 3.2. Igualdad de tipos
 
@@ -244,8 +248,10 @@ Dos tipos son iguales si tienen la misma estructura:
 - `list[T]` es igual a `list[U]` si `T` es igual a `U`.
 - `tuple[T1, ..., Tn]` es igual a `tuple[U1, ..., Un]` si todas las posiciones
   son iguales.
+- Dos tipos de clase son iguales solo si identifican la misma clase declarada
+  (mismo nombre canónico y mismo módulo de origen).
 
-No hay subtipos en 0.1.
+No hay subtipos en 0.1 (tampoco entre clases: no hay herencia).
 
 ### 3.3. Conversiones
 
@@ -585,6 +591,41 @@ def nombre(param1: T1, param2: T2) -> R:
 - Se permiten referencias hacia adelante entre funciones del módulo.
 - No hay `async`, decoradores, generadores ni `yield`.
 
+### 6.8. Clases
+
+Implementadas en la Fase 13:
+
+```python
+class Usuario:
+    nombre: str
+    edad: int
+
+    def __init__(self, nombre: str, edad: int) -> None:
+        self.nombre = nombre
+        self.edad = edad
+
+    def cumplir(self) -> None:
+        self.edad = self.edad + 1
+```
+
+- `class` solo se permite en el nivel superior del módulo. No hay herencia,
+  clases anidadas, decoradores, métodos estáticos ni métodos de clase.
+- Los campos se declaran `nombre: Tipo`; todos tienen tipo obligatorio y un
+  nombre único dentro de la clase.
+- Si una clase declara campos, debe definir `__init__` y asignar cada campo en
+  todas las rutas de ejecución. `__init__` no puede devolver valor (`-> None`).
+- Los métodos de instancia declaran `self` como primer parámetro. La anotación
+  de `self` es opcional, pero si aparece debe ser la propia clase (`E0319`).
+- `Clase(args...)` construye el objeto y ejecuta `__init__(self, args...)`.
+- `obj.campo` lee un campo, `obj.campo = valor` lo escribe y
+  `obj.metodo(args...)` llama a un método. El despacho es estático: no hay
+  polimorfismo ni métodos virtuales.
+- Los objetos son referencias: asignar un objeto a otra variable comparte el
+  mismo objeto, no lo copia.
+- Un objeto no admite aritmética, comparaciones, indexación, conversión,
+  impresión ni iteración; solo acceso a campos y métodos.
+- Los miembros con prefijo `_` son privados fuera de su clase (`E2011`).
+
 ## 7. Funciones incorporadas
 
 Las firmas se describen de forma informal; `T` representa una restricción
@@ -673,8 +714,10 @@ La estrategia de 0.1 es una **arena por proceso**:
 - Las cadenas, listas, tuplas y rangos se asignan en una arena.
 - La memoria no se libera hasta que el proceso termina.
 - Si la arena no puede reservar memoria, el proceso termina con `E6004`.
-- No hay ciclos en 0.1 (no hay clases, cierres ni referencias mutables), por lo
-  que no se necesita un recolector de ciclos.
+- Los objetos de una clase se asignan también en la arena: un objeto es una
+  referencia a una lista de campos. Puede haber referencias cíclicas entre
+  objetos (por ejemplo `self.siguiente = self`), pero como la arena no libera
+  memoria hasta el final del proceso no se necesita un recolector de ciclos.
 - Los bucles que crean muchas cadenas o listas pueden consumir memoria
   proporcional al número de iteraciones. Es una limitación conocida.
 

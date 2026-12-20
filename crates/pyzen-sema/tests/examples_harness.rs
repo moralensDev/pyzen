@@ -102,7 +102,7 @@ fn all_valid_examples_pass_full_frontend_with_zero_diagnostics() {
         checked += 1;
     }
 
-    assert_eq!(checked, 28, "expected all 28 valid examples to be checked");
+    assert_eq!(checked, 30, "expected all 30 valid examples to be checked");
 }
 
 #[test]

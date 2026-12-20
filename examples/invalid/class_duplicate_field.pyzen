@@ -1,0 +1,7 @@
+# Esperado: E2002
+class A:
+    x: int
+    x: str
+
+    def __init__(self) -> None:
+        self.x = 1

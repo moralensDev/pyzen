@@ -462,3 +462,77 @@ fn repository_multimodule_example_project_passes_test_and_run() {
         "Radio: 5\nEscala: 3\nArea aproximada: 75\n"
     );
 }
+
+#[test]
+fn classes_compile_run_and_enforce_visibility_across_modules() {
+    let ws = make_workspace("classes");
+    fs::write(
+        ws.join("modelos.pyzen"),
+        concat!(
+            "class Usuario:\n",
+            "    nombre: str\n",
+            "    edad: int\n",
+            "\n",
+            "    def __init__(self, nombre: str, edad: int) -> None:\n",
+            "        self.nombre = nombre\n",
+            "        self.edad = edad\n",
+            "\n",
+            "    def saludar(self) -> str:\n",
+            "        return \"Hola \" + self.nombre\n",
+            "\n",
+            "    def _interno(self) -> int:\n",
+            "        return self.edad * 2\n",
+            "\n",
+            "    def publico(self) -> int:\n",
+            "        return self._interno()\n",
+            "\n",
+            "def crear(nombre: str, edad: int) -> Usuario:\n",
+            "    return Usuario(nombre, edad)\n",
+        ),
+    )
+    .expect("write modelos.pyzen");
+
+    fs::write(
+        ws.join("main.pyzen"),
+        concat!(
+            "from modelos import Usuario, crear\n",
+            "import modelos\n",
+            "\n",
+            "u: Usuario = crear(\"Ana\", 30)\n",
+            "print(u.saludar())\n",
+            "print(u.publico())\n",
+            "v: modelos.Usuario = modelos.Usuario(\"Luis\", 40)\n",
+            "print(v.edad)\n",
+        ),
+    )
+    .expect("write main.pyzen");
+
+    let ran = run_pyzen(&ws, &["run", "main.pyzen"]);
+    assert_eq!(
+        ran.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&ran.stdout), "Hola Ana\n60\n40\n");
+
+    // Private `_` members stay inaccessible outside their class/module.
+    fs::write(
+        ws.join("privado.pyzen"),
+        concat!(
+            "from modelos import Usuario\n",
+            "u: Usuario = Usuario(\"Ana\", 30)\n",
+            "print(u._interno())\n",
+        ),
+    )
+    .expect("write privado.pyzen");
+    let bad = run_pyzen(&ws, &["check", "privado.pyzen"]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("E2011"),
+        "stderr: {}",
+        String::from_utf8_lossy(&bad.stderr)
+    );
+
+    let _ = fs::remove_dir_all(&ws);
+}

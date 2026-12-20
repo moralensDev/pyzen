@@ -1,0 +1,6 @@
+# Esperado: E0301
+class A:
+    x: int
+
+    def __init__(self) -> None:
+        self.x = "texto"

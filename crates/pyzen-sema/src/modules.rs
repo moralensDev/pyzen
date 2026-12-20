@@ -474,6 +474,7 @@ impl GraphBuilder<'_> {
             Some(&self.checked_models),
             Some(&suppressed_missing),
             Some(&import_id_remap),
+            mod_id.to_owned(),
         )
         .check_program(&parsed.program);
 

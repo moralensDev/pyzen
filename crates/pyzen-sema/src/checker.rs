@@ -3,13 +3,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pyzen_ast::{
-    AssignTarget, BinaryOp, Block, CmpOp, Expr, ExprKind, Ident, ImportItem, Param, Program, Stmt,
-    StmtKind, TypeExpr, TypeExprKind, UnaryOp,
+    AssignTarget, BinaryOp, Block, CmpOp, Expr, ExprKind, FieldDecl, Ident, ImportItem, MethodDef,
+    Param, Program, Stmt, StmtKind, TypeExpr, TypeExprKind, UnaryOp,
 };
 use pyzen_diagnostics::{Diagnostic, codes};
 use pyzen_source::Span;
 
-use crate::types::{Builtin, FuncSig, QualifiedSymbol, SemanticModel, Type, VarSymbol};
+use crate::types::{
+    Builtin, ClassFieldInfo, ClassId, ClassInfo, FuncSig, QualifiedSymbol, ResolvedConstruction,
+    ResolvedFieldAccess, ResolvedMethodCall, SemanticModel, Type, VarSymbol,
+};
 
 #[derive(Clone, Debug)]
 struct FlowState {
@@ -65,6 +68,19 @@ struct ImportedVar {
     import_span: Span,
 }
 
+#[derive(Clone, Debug)]
+struct ImportedClass {
+    info: ClassInfo,
+    import_span: Span,
+}
+
+/// Context active while checking a method body inside `class`.
+#[derive(Clone, Debug)]
+struct MethodCtx {
+    class_id: ClassId,
+    is_init: bool,
+}
+
 pub(crate) struct Checker<'a> {
     diagnostics: Vec<Diagnostic>,
     external_modules: Option<&'a BTreeMap<String, SemanticModel>>,
@@ -74,24 +90,33 @@ pub(crate) struct Checker<'a> {
     imported_package_roots: BTreeMap<String, Span>,
     imported_funcs: BTreeMap<String, ImportedFunc>,
     imported_vars: BTreeMap<String, ImportedVar>,
+    imported_classes: BTreeMap<String, ImportedClass>,
     resolved_calls: BTreeMap<Span, QualifiedSymbol>,
     resolved_attrs: BTreeMap<Span, QualifiedSymbol>,
+    resolved_constructions: BTreeMap<Span, ResolvedConstruction>,
+    resolved_method_calls: BTreeMap<Span, ResolvedMethodCall>,
+    resolved_field_gets: BTreeMap<Span, ResolvedFieldAccess>,
+    resolved_field_sets: BTreeMap<Span, ResolvedFieldAccess>,
+    classes: BTreeMap<String, ClassInfo>,
     functions: BTreeMap<String, FuncSig>,
     duplicate_func_spans: BTreeSet<Span>,
     module_vars: BTreeMap<String, VarSymbol>,
     module_end_assigned: BTreeSet<String>,
     unassigned_globals_reported: BTreeSet<String>,
     function_locals: BTreeMap<String, BTreeMap<String, VarSymbol>>,
+    method_locals: BTreeMap<String, BTreeMap<String, VarSymbol>>,
     func_global_reads: BTreeMap<String, BTreeSet<String>>,
     func_calls: BTreeMap<String, BTreeSet<String>>,
     top_level_calls: Vec<TopLevelCallSite>,
     current_fn: Option<FunctionCtx>,
+    current_method: Option<MethodCtx>,
+    current_module_id: String,
     loop_depth: usize,
 }
 
 impl<'a> Checker<'a> {
     pub(crate) fn new(initial_diagnostics: Vec<Diagnostic>) -> Self {
-        Self::with_imports(initial_diagnostics, None, None, None)
+        Self::with_imports(initial_diagnostics, None, None, None, String::new())
     }
 
     pub(crate) fn with_imports(
@@ -99,6 +124,7 @@ impl<'a> Checker<'a> {
         external_modules: Option<&'a BTreeMap<String, SemanticModel>>,
         suppressed_missing_modules: Option<&'a BTreeSet<String>>,
         import_id_remap: Option<&'a BTreeMap<String, String>>,
+        current_module_id: String,
     ) -> Self {
         Self {
             diagnostics: initial_diagnostics,
@@ -109,18 +135,27 @@ impl<'a> Checker<'a> {
             imported_package_roots: BTreeMap::new(),
             imported_funcs: BTreeMap::new(),
             imported_vars: BTreeMap::new(),
+            imported_classes: BTreeMap::new(),
             resolved_calls: BTreeMap::new(),
             resolved_attrs: BTreeMap::new(),
+            resolved_constructions: BTreeMap::new(),
+            resolved_method_calls: BTreeMap::new(),
+            resolved_field_gets: BTreeMap::new(),
+            resolved_field_sets: BTreeMap::new(),
+            classes: BTreeMap::new(),
             functions: BTreeMap::new(),
             duplicate_func_spans: BTreeSet::new(),
             module_vars: BTreeMap::new(),
             module_end_assigned: BTreeSet::new(),
             unassigned_globals_reported: BTreeSet::new(),
             function_locals: BTreeMap::new(),
+            method_locals: BTreeMap::new(),
             func_global_reads: BTreeMap::new(),
             func_calls: BTreeMap::new(),
             top_level_calls: Vec::new(),
             current_fn: None,
+            current_method: None,
+            current_module_id,
             loop_depth: 0,
         }
     }
@@ -139,7 +174,27 @@ impl<'a> Checker<'a> {
             }
         }
 
-        // Pass 1: Collect all top-level function signatures so forward references work.
+        // Pass 1a: Reserve all top-level class names so fields/methods and functions can
+        // reference classes declared later in the module (mutually recursive types included).
+        for stmt in &program.statements {
+            if let StmtKind::ClassDef { name, .. } = &stmt.kind {
+                self.reserve_class_name(name);
+            }
+        }
+
+        // Pass 1b: Resolve every class schema (fields, __init__, methods) before bodies.
+        for stmt in &program.statements {
+            if let StmtKind::ClassDef {
+                name,
+                fields,
+                methods,
+            } = &stmt.kind
+            {
+                self.collect_class_schema(name, fields, methods);
+            }
+        }
+
+        // Pass 1c: Collect all top-level function signatures so forward references work.
         for stmt in &program.statements {
             if let StmtKind::FuncDef {
                 name,
@@ -159,7 +214,10 @@ impl<'a> Checker<'a> {
         for stmt in &program.statements {
             if matches!(
                 stmt.kind,
-                StmtKind::FuncDef { .. } | StmtKind::Import { .. } | StmtKind::FromImport { .. }
+                StmtKind::FuncDef { .. }
+                    | StmtKind::ClassDef { .. }
+                    | StmtKind::Import { .. }
+                    | StmtKind::FromImport { .. }
             ) {
                 continue;
             }
@@ -184,6 +242,18 @@ impl<'a> Checker<'a> {
             }
         }
 
+        // Pass 3b: Check class method bodies (`self`, fields, methods) after all schemas exist.
+        for stmt in &program.statements {
+            if let StmtKind::ClassDef { name, methods, .. } = &stmt.kind {
+                let Some(info) = self.classes.get(&name.name).cloned() else {
+                    continue;
+                };
+                for method in methods {
+                    self.check_method_body(&info, method);
+                }
+            }
+        }
+
         // Pass 4: Verify transitive global reads for top-level calls so no call reads
         // a module variable before its definite assignment in top-level execution order.
         self.verify_top_level_global_reads();
@@ -192,8 +262,14 @@ impl<'a> Checker<'a> {
             module_vars: self.module_vars,
             functions: self.functions,
             function_locals: self.function_locals,
+            classes: self.classes,
+            method_locals: self.method_locals,
             resolved_calls: self.resolved_calls,
             resolved_attrs: self.resolved_attrs,
+            resolved_constructions: self.resolved_constructions,
+            resolved_method_calls: self.resolved_method_calls,
+            resolved_field_gets: self.resolved_field_gets,
+            resolved_field_sets: self.resolved_field_sets,
         };
         (model, self.diagnostics)
     }
@@ -266,7 +342,8 @@ impl<'a> Checker<'a> {
             }
 
             let exists_in_target = target_model.functions.contains_key(orig_name)
-                || target_model.module_vars.contains_key(orig_name);
+                || target_model.module_vars.contains_key(orig_name)
+                || target_model.classes.contains_key(orig_name);
 
             if orig_name.starts_with('_') && exists_in_target {
                 self.diagnostics.push(
@@ -299,6 +376,14 @@ impl<'a> Checker<'a> {
                         module: canonical_id.clone(),
                         original_name: orig_name.clone(),
                         ty: var.ty.clone(),
+                        import_span: bind_ident.span,
+                    },
+                );
+            } else if let Some(class) = target_model.classes.get(orig_name) {
+                self.imported_classes.insert(
+                    bind_ident.name.clone(),
+                    ImportedClass {
+                        info: class.clone(),
                         import_span: bind_ident.span,
                     },
                 );
@@ -347,8 +432,10 @@ impl<'a> Checker<'a> {
             .get(name)
             .map(|v| v.decl_span)
             .or_else(|| self.functions.get(name).map(|f| f.name_span))
+            .or_else(|| self.classes.get(name).map(|c| c.name_span))
             .or_else(|| self.imported_funcs.get(name).map(|f| f.import_span))
             .or_else(|| self.imported_vars.get(name).map(|v| v.import_span))
+            .or_else(|| self.imported_classes.get(name).map(|c| c.import_span))
             .or_else(|| self.imported_module_aliases.get(name).map(|(_, sp)| *sp))
     }
 
@@ -478,12 +565,446 @@ impl<'a> Checker<'a> {
         }
     }
 
+    fn reserve_class_name(&mut self, name: &Ident) {
+        if let Some(prev_span) = self.existing_top_level_binding(&name.name) {
+            self.emit_duplicate_binding(&name.name, name.span, prev_span);
+            return;
+        }
+        self.classes.insert(
+            name.name.clone(),
+            ClassInfo {
+                id: ClassId {
+                    module: self.current_module_id.clone(),
+                    name: name.name.clone(),
+                },
+                fields: Vec::new(),
+                field_indices: BTreeMap::new(),
+                has_init: false,
+                init_params: Vec::new(),
+                methods: BTreeMap::new(),
+                name_span: name.span,
+            },
+        );
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn collect_class_schema(&mut self, name: &Ident, fields: &[FieldDecl], methods: &[MethodDef]) {
+        let Some(placeholder) = self.classes.get(&name.name) else {
+            return;
+        };
+        if placeholder.name_span != name.span {
+            return; // Duplicate class already reported in pass 1a.
+        }
+
+        let class_id = ClassId {
+            module: self.current_module_id.clone(),
+            name: name.name.clone(),
+        };
+
+        let mut resolved_fields = Vec::with_capacity(fields.len());
+        let mut field_indices = BTreeMap::new();
+        let mut seen_fields: BTreeMap<String, Span> = BTreeMap::new();
+
+        for field in fields {
+            if let Some(&prev) = seen_fields.get(&field.name.name) {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E2002_DUPLICATE_DEFINITION,
+                        format!(
+                            "campo duplicado `{}` en la clase `{}`",
+                            field.name.name, name.name
+                        ),
+                    )
+                    .with_label(field.name.span, "campo repetido")
+                    .with_secondary_label(prev, "declarado previamente aquí"),
+                );
+                continue;
+            }
+            seen_fields.insert(field.name.name.clone(), field.name.span);
+
+            let ty = self.resolve_type(&field.ty);
+            if ty.is_error() {
+                continue;
+            }
+            let index = resolved_fields.len();
+            field_indices.insert(field.name.name.clone(), index);
+            resolved_fields.push(ClassFieldInfo {
+                name: field.name.name.clone(),
+                ty,
+                index,
+                span: field.span,
+            });
+        }
+
+        let mut method_sigs = BTreeMap::new();
+        let mut has_init = false;
+        let mut init_params = Vec::new();
+        let mut seen_methods: BTreeMap<String, Span> = BTreeMap::new();
+        let mut init_return_checked = false;
+
+        for method in methods {
+            let mname = &method.name.name;
+
+            if let Some(&prev) = seen_methods.get(mname) {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E2002_DUPLICATE_DEFINITION,
+                        format!("método duplicado `{mname}` en la clase `{}`", name.name),
+                    )
+                    .with_label(method.name.span, "método repetido")
+                    .with_secondary_label(prev, "definido previamente aquí"),
+                );
+                continue;
+            }
+            seen_methods.insert(mname.clone(), method.name.span);
+
+            if let Some(field_span) = seen_fields.get(mname) {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E2002_DUPLICATE_DEFINITION,
+                        format!(
+                            "el nombre `{mname}` se usa como campo y como método en la clase `{}`",
+                            name.name
+                        ),
+                    )
+                    .with_label(method.name.span, "método con el mismo nombre que un campo")
+                    .with_secondary_label(*field_span, "campo declarado aquí"),
+                );
+            }
+
+            // Every instance method requires `self` as its first parameter.
+            if !method.has_self {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E0319_INVALID_SELF,
+                        format!("el método `{mname}` de la clase `{}` debe declarar `self` como primer parámetro", name.name),
+                    )
+                    .with_label(method.name.span, "falta el parámetro `self`")
+                    .with_help("escribe `def metodo(self, ...) -> Tipo:`"),
+                );
+            } else if let Some(self_ty) = &method.self_ty {
+                let resolved = self.resolve_type(self_ty);
+                if !resolved.contains_error() && resolved != Type::Class(class_id.clone()) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0319_INVALID_SELF,
+                            format!(
+                                "la anotación de `self` debe ser `{}`, se recibió `{resolved}`",
+                                name.name
+                            ),
+                        )
+                        .with_label(self_ty.span, "tipo de `self` incorrecto"),
+                    );
+                }
+            }
+
+            let mut seen_params: BTreeMap<String, Span> = BTreeMap::new();
+            if method.has_self {
+                seen_params.insert(
+                    "self".to_owned(),
+                    method.self_span.unwrap_or(method.name.span),
+                );
+            }
+            let mut resolved_params = Vec::with_capacity(method.params.len());
+            for param in &method.params {
+                if let Some(&prev) = seen_params.get(&param.name.name) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E2002_DUPLICATE_DEFINITION,
+                            format!(
+                                "parámetro duplicado `{}` en el método `{mname}`",
+                                param.name.name
+                            ),
+                        )
+                        .with_label(param.name.span, "parámetro repetido")
+                        .with_secondary_label(prev, "declarado previamente aquí"),
+                    );
+                    continue;
+                }
+                seen_params.insert(param.name.name.clone(), param.name.span);
+                resolved_params.push((param.name.name.clone(), self.resolve_type(&param.ty)));
+            }
+
+            let ret_ty = self.resolve_type(&method.return_type);
+
+            if mname == "__init__" {
+                has_init = true;
+                init_params.clone_from(&resolved_params);
+                if ret_ty != Type::None && !ret_ty.contains_error() && !init_return_checked {
+                    init_return_checked = true;
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0303_TYPE_MISMATCH_RETURN,
+                            format!(
+                                "`__init__` no puede devolver un valor: anota `-> None` (se recibió `{ret_ty}`)"
+                            ),
+                        )
+                        .with_label(method.return_type.span, "tipo de retorno de `__init__`"),
+                    );
+                }
+            }
+
+            method_sigs.insert(
+                mname.clone(),
+                FuncSig {
+                    name: mname.clone(),
+                    params: resolved_params,
+                    return_type: ret_ty,
+                    name_span: method.name.span,
+                },
+            );
+        }
+
+        if !resolved_fields.is_empty() && !has_init {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E2013_UNINITIALIZED_FIELD,
+                    format!(
+                        "la clase `{}` declara campos pero no define `__init__` para inicializarlos",
+                        name.name
+                    ),
+                )
+                .with_label(name.span, "añade `def __init__(self, ...) -> None:`")
+                .with_help("los campos deben asignarse explícitamente dentro de `__init__`"),
+            );
+        }
+
+        self.classes.insert(
+            name.name.clone(),
+            ClassInfo {
+                id: class_id,
+                fields: resolved_fields,
+                field_indices,
+                has_init,
+                init_params,
+                methods: method_sigs,
+                name_span: name.span,
+            },
+        );
+    }
+
+    fn check_method_body(&mut self, info: &ClassInfo, method: &MethodDef) {
+        let mname = &method.name.name;
+        let Some(sig) = info.methods.get(mname).cloned() else {
+            return;
+        };
+        let key = format!("{}.{mname}", info.id.name);
+
+        let mut precollected_locals = BTreeSet::new();
+        if method.has_self {
+            precollected_locals.insert("self".to_owned());
+        }
+        for (p_name, _) in &sig.params {
+            precollected_locals.insert(p_name.clone());
+        }
+        collect_assigned_names_in_block(&method.body, &mut precollected_locals);
+
+        let mut locals = BTreeMap::new();
+        let mut flow = FlowState::new();
+
+        if let Some(self_span) = method.self_span {
+            locals.insert(
+                "self".to_owned(),
+                VarSymbol {
+                    ty: Type::Class(info.id.clone()),
+                    decl_span: self_span,
+                },
+            );
+            flow.assigned.insert("self".to_owned());
+        }
+
+        for param in &method.params {
+            if locals.contains_key(&param.name.name) {
+                continue;
+            }
+            let ty = sig
+                .params
+                .iter()
+                .find(|(p_name, _)| p_name == &param.name.name)
+                .map_or(Type::Error, |(_, ty)| ty.clone());
+            locals.insert(
+                param.name.name.clone(),
+                VarSymbol {
+                    ty,
+                    decl_span: param.name.span,
+                },
+            );
+            flow.assigned.insert(param.name.name.clone());
+        }
+
+        self.current_fn = Some(FunctionCtx {
+            name: key.clone(),
+            return_type: sig.return_type.clone(),
+            locals,
+            precollected_locals,
+            direct_global_reads: BTreeSet::new(),
+            direct_calls: BTreeSet::new(),
+        });
+        self.current_method = Some(MethodCtx {
+            class_id: info.id.clone(),
+            is_init: mname == "__init__",
+        });
+
+        let saved_loop_depth = self.loop_depth;
+        self.loop_depth = 0;
+        self.check_block(&method.body, &mut flow);
+        self.loop_depth = saved_loop_depth;
+
+        if sig.return_type != Type::None && !sig.return_type.contains_error() && flow.reachable {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E2007_MISSING_RETURN,
+                    format!(
+                        "el método `{mname}` debe devolver un valor de tipo `{}` en todas las rutas",
+                        sig.return_type
+                    ),
+                )
+                .with_label(method.name.span, "existe al menos una ruta sin `return`"),
+            );
+        }
+
+        if mname == "__init__" && flow.reachable {
+            self.check_init_fields_complete(&info.fields, &flow.assigned, method.name.span);
+        }
+
+        if let Some(ctx) = self.current_fn.take() {
+            self.func_global_reads
+                .insert(ctx.name.clone(), ctx.direct_global_reads);
+            self.func_calls.insert(ctx.name.clone(), ctx.direct_calls);
+            self.method_locals.insert(key, ctx.locals);
+        }
+        self.current_method = None;
+    }
+
+    fn check_init_fields_complete(
+        &mut self,
+        fields: &[ClassFieldInfo],
+        assigned: &BTreeSet<String>,
+        span: Span,
+    ) {
+        for field in fields {
+            if !assigned.contains(&format!("self.{}", field.name)) {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E2013_UNINITIALIZED_FIELD,
+                        format!(
+                            "el campo `{}` no está inicializado en todas las rutas de `__init__`",
+                            field.name
+                        ),
+                    )
+                    .with_label(span, "ruta con campos sin asignar")
+                    .with_secondary_label(field.span, "campo declarado aquí"),
+                );
+            }
+        }
+    }
+
+    fn class_info_for(&self, class_id: &ClassId) -> Option<ClassInfo> {
+        if class_id.module == self.current_module_id
+            && let Some(info) = self.classes.get(&class_id.name)
+        {
+            return Some(info.clone());
+        }
+        if let Some(info) = self
+            .imported_classes
+            .values()
+            .find(|imp| &imp.info.id == class_id)
+            .map(|imp| imp.info.clone())
+        {
+            return Some(info);
+        }
+        self.external_modules?
+            .get(&class_id.module)?
+            .classes
+            .get(&class_id.name)
+            .cloned()
+    }
+
+    fn check_construction(
+        &mut self,
+        info: &ClassInfo,
+        args: &[Expr],
+        call_span: Span,
+        flow: &mut FlowState,
+    ) -> Type {
+        self.resolved_constructions.insert(
+            call_span,
+            ResolvedConstruction {
+                class_id: info.id.clone(),
+                field_types: info.fields.iter().map(|f| f.ty.clone()).collect(),
+                has_init: info.has_init,
+            },
+        );
+
+        if info.has_init && info.id.module == self.current_module_id {
+            let init_key = format!("{}.__init__", info.id.name);
+            if let Some(ref mut fn_ctx) = self.current_fn {
+                fn_ctx.direct_calls.insert(init_key);
+            } else {
+                self.top_level_calls.push(TopLevelCallSite {
+                    callee: init_key,
+                    span: call_span,
+                    assigned_globals: flow.assigned.clone(),
+                });
+            }
+        }
+
+        if info.has_init {
+            if args.len() != info.init_params.len() {
+                for arg in args {
+                    let _ = self.check_expr(arg, None, flow);
+                }
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E0309_WRONG_ARITY,
+                        format!(
+                            "la clase `{}` esperaba {} argumento(s) en `__init__`, pero recibió {}",
+                            info.id.name,
+                            info.init_params.len(),
+                            args.len()
+                        ),
+                    )
+                    .with_label(call_span, "número de argumentos incorrecto"),
+                );
+            } else {
+                for (arg_expr, (_, param_ty)) in args.iter().zip(info.init_params.iter()) {
+                    let actual_ty = self.check_expr(arg_expr, Some(param_ty), flow);
+                    let _ = self.check_assignable(
+                        param_ty,
+                        &actual_ty,
+                        arg_expr.span,
+                        AssignContext::Argument,
+                    );
+                }
+            }
+        } else if !args.is_empty() {
+            for arg in args {
+                let _ = self.check_expr(arg, None, flow);
+            }
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E0309_WRONG_ARITY,
+                    format!(
+                        "la clase `{}` no define `__init__` y no acepta argumentos",
+                        info.id.name
+                    ),
+                )
+                .with_label(call_span, "construcción con argumentos"),
+            );
+        }
+
+        Type::Class(info.id.clone())
+    }
+
     fn verify_top_level_global_reads(&mut self) {
         // Compute transitive global reads for each function via fixed-point iteration.
         let mut transitive = self.func_global_reads.clone();
         loop {
             let mut changed = false;
-            let fn_names: Vec<String> = self.functions.keys().cloned().collect();
+            let mut fn_names: Vec<String> = self.functions.keys().cloned().collect();
+            fn_names.extend(self.func_global_reads.keys().cloned());
+            fn_names.sort();
+            fn_names.dedup();
             for caller in fn_names {
                 let Some(callees) = self.func_calls.get(&caller) else {
                     continue;
@@ -686,6 +1207,97 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
+
+                AssignTarget::Attr { object, attr, span } => {
+                    if let Some(target_mod) = self.resolve_module_receiver(object) {
+                        let _ = self.check_expr(value, None, flow);
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0304_INVALID_OPERATION,
+                                format!(
+                                    "no se puede asignar a `{target_mod}.{}`: los símbolos de módulo son de solo lectura",
+                                    attr.name
+                                ),
+                            )
+                            .with_label(*span, "asignación no válida sobre un módulo importado"),
+                        );
+                        return;
+                    }
+
+                    let obj_ty = self.check_expr(object, None, flow);
+                    match obj_ty {
+                        Type::Class(class_id) => {
+                            let Some(info) = self.class_info_for(&class_id) else {
+                                let _ = self.check_expr(value, None, flow);
+                                return;
+                            };
+                            let Some(field) =
+                                info.fields.iter().find(|f| f.name == attr.name).cloned()
+                            else {
+                                let _ = self.check_expr(value, None, flow);
+                                self.diagnostics.push(
+                                    Diagnostic::error(
+                                        codes::E0318_UNKNOWN_MEMBER,
+                                        format!(
+                                            "la clase `{}` no declara ningún campo `{}`",
+                                            class_id.name, attr.name
+                                        ),
+                                    )
+                                    .with_label(attr.span, "campo desconocido"),
+                                );
+                                return;
+                            };
+                            if field.name.starts_with('_') && !self.is_inside_own_class(&class_id) {
+                                let _ = self.check_expr(value, None, flow);
+                                self.diagnostics.push(
+                                    Diagnostic::error(
+                                        codes::E2011_PRIVATE_SYMBOL,
+                                        format!(
+                                            "el campo `{}` de la clase `{}` es privado",
+                                            field.name, class_id.name
+                                        ),
+                                    )
+                                    .with_label(attr.span, "no accesible fuera de la clase"),
+                                );
+                                return;
+                            }
+                            let val_ty = self.check_expr(value, Some(&field.ty), flow);
+                            let _ = self.check_assignable(
+                                &field.ty,
+                                &val_ty,
+                                value.span,
+                                AssignContext::AssignOrDecl,
+                            );
+                            self.resolved_field_sets.insert(
+                                *span,
+                                ResolvedFieldAccess {
+                                    class_id: class_id.clone(),
+                                    field_index: field.index,
+                                    field_ty: field.ty.clone(),
+                                },
+                            );
+                            if is_self_expr(object) {
+                                flow.assigned.insert(format!("self.{}", attr.name));
+                            }
+                        }
+                        Type::Error => {
+                            let _ = self.check_expr(value, None, flow);
+                        }
+                        other => {
+                            let _ = self.check_expr(value, None, flow);
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    codes::E0304_INVALID_OPERATION,
+                                    format!("el tipo `{other}` no tiene campos mutables"),
+                                )
+                                .with_label(
+                                    *span,
+                                    "solo los objetos de una clase admiten `obj.campo = valor`",
+                                ),
+                            );
+                        }
+                    }
+                }
             },
 
             StmtKind::Expr(expr) => {
@@ -745,6 +1357,14 @@ impl<'a> Checker<'a> {
                             AssignContext::Return,
                         );
                     }
+                }
+
+                if let Some(mctx) = self.current_method.clone()
+                    && mctx.is_init
+                    && flow.reachable
+                    && let Some(info) = self.class_info_for(&mctx.class_id)
+                {
+                    self.check_init_fields_complete(&info.fields, &flow.assigned, stmt.span);
                 }
 
                 flow.reachable = false;
@@ -898,7 +1518,10 @@ impl<'a> Checker<'a> {
                 flow.assigned = entry_assigned;
             }
 
-            StmtKind::FuncDef { .. } | StmtKind::Import { .. } | StmtKind::FromImport { .. } => {}
+            StmtKind::FuncDef { .. }
+            | StmtKind::ClassDef { .. }
+            | StmtKind::Import { .. }
+            | StmtKind::FromImport { .. } => {}
         }
     }
 
@@ -1095,7 +1718,7 @@ impl<'a> Checker<'a> {
                         CmpOp::Lt | CmpOp::LtEq | CmpOp::Gt | CmpOp::GtEq,
                         Type::Int | Type::Float | Type::Str,
                     ) => Type::Bool,
-                    (_, Type::List(_) | Type::Tuple(_) | Type::Range) => {
+                    (_, Type::List(_) | Type::Tuple(_) | Type::Range | Type::Class(_)) => {
                         self.diagnostics.push(
                             Diagnostic::error(
                                 codes::E0317_INVALID_COMPARISON,
@@ -1393,6 +2016,21 @@ impl<'a> Checker<'a> {
             return imp_var.ty.clone();
         }
 
+        if self.classes.contains_key(&ident.name) || self.imported_classes.contains_key(&ident.name)
+        {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E2008_INVALID_SCOPE,
+                    format!(
+                        "`{}` es una clase y las clases no pueden usarse como valores en Pyzen 0.1",
+                        ident.name
+                    ),
+                )
+                .with_label(ident.span, "construye un objeto con `Nombre(...)`"),
+            );
+            return Type::Error;
+        }
+
         if self.functions.contains_key(&ident.name)
             || self.imported_funcs.contains_key(&ident.name)
             || Builtin::from_name(&ident.name).is_some()
@@ -1459,15 +2097,8 @@ impl<'a> Checker<'a> {
         flow: &mut FlowState,
     ) -> Type {
         let Some(target_mod) = self.resolve_module_receiver(object) else {
-            let _ = self.check_expr(object, None, flow);
-            self.diagnostics.push(
-                Diagnostic::error(
-                    codes::E1007_UNSUPPORTED_FEATURE,
-                    "el acceso a atributos (`.`) sobre valores que no son módulos importados se implementará en la Fase 13 (Clases)",
-                )
-                .with_label(expr_span, "el receptor de `.` no es un módulo importado"),
-            );
-            return Type::Error;
+            let obj_ty = self.check_expr(object, None, flow);
+            return self.check_instance_attr_read(object, attr, &obj_ty, expr_span, flow);
         };
 
         let Some(target_model) = self
@@ -1480,7 +2111,8 @@ impl<'a> Checker<'a> {
 
         let member = &attr.name;
         let exists = target_model.module_vars.contains_key(member)
-            || target_model.functions.contains_key(member);
+            || target_model.functions.contains_key(member)
+            || target_model.classes.contains_key(member);
 
         if member.starts_with('_') && exists {
             self.diagnostics.push(
@@ -1520,6 +2152,19 @@ impl<'a> Checker<'a> {
             return Type::Error;
         }
 
+        if target_model.classes.contains_key(member) {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E2008_INVALID_SCOPE,
+                    format!(
+                        "`{target_mod}.{member}` es una clase y las clases no pueden usarse como valores"
+                    ),
+                )
+                .with_label(attr.span, "construye un objeto con `Nombre(...)`"),
+            );
+            return Type::Error;
+        }
+
         self.diagnostics.push(
             Diagnostic::error(
                 codes::E2001_UNDEFINED_NAME,
@@ -1528,6 +2173,105 @@ impl<'a> Checker<'a> {
             .with_label(attr.span, "símbolo no definido en el módulo"),
         );
         Type::Error
+    }
+
+    fn check_instance_attr_read(
+        &mut self,
+        object: &Expr,
+        attr: &Ident,
+        obj_ty: &Type,
+        expr_span: Span,
+        flow: &FlowState,
+    ) -> Type {
+        match obj_ty {
+            Type::Class(class_id) => {
+                let Some(info) = self.class_info_for(class_id) else {
+                    return Type::Error;
+                };
+                let Some(field) = info.fields.iter().find(|f| f.name == attr.name).cloned() else {
+                    if info.methods.contains_key(&attr.name) {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E2008_INVALID_SCOPE,
+                                format!(
+                                    "`{}.{}` es un método y los métodos no pueden usarse como valores",
+                                    class_id.name, attr.name
+                                ),
+                            )
+                            .with_label(attr.span, "llama al método con `(...)`"),
+                        );
+                    } else {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0318_UNKNOWN_MEMBER,
+                                format!(
+                                    "la clase `{}` no declara ningún campo `{}`",
+                                    class_id.name, attr.name
+                                ),
+                            )
+                            .with_label(attr.span, "miembro desconocido"),
+                        );
+                    }
+                    return Type::Error;
+                };
+                if field.name.starts_with('_') && !self.is_inside_own_class(class_id) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E2011_PRIVATE_SYMBOL,
+                            format!(
+                                "el campo `{}` de la clase `{}` es privado",
+                                field.name, class_id.name
+                            ),
+                        )
+                        .with_label(attr.span, "no accesible fuera de la clase"),
+                    );
+                    return Type::Error;
+                }
+                if let Some(mctx) = self.current_method.clone()
+                    && mctx.is_init
+                    && is_self_expr(object)
+                    && !flow.assigned.contains(&format!("self.{}", attr.name))
+                {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E2013_UNINITIALIZED_FIELD,
+                            format!(
+                                "el campo `{}` se lee antes de asignarse en `__init__`",
+                                attr.name
+                            ),
+                        )
+                        .with_label(attr.span, "campo no inicializado en todos los caminos"),
+                    );
+                    return Type::Error;
+                }
+                self.resolved_field_gets.insert(
+                    expr_span,
+                    ResolvedFieldAccess {
+                        class_id: class_id.clone(),
+                        field_index: field.index,
+                        field_ty: field.ty.clone(),
+                    },
+                );
+                field.ty
+            }
+            Type::Error => Type::Error,
+            other => {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E0318_UNKNOWN_MEMBER,
+                        format!("el tipo `{other}` no tiene miembros accesibles con `.`"),
+                    )
+                    .with_label(expr_span, "solo los objetos de una clase tienen campos"),
+                );
+                Type::Error
+            }
+        }
+    }
+
+    fn is_inside_own_class(&self, class_id: &ClassId) -> bool {
+        self.current_method
+            .as_ref()
+            .is_some_and(|mctx| &mctx.class_id == class_id)
     }
 
     fn check_method_call(
@@ -1539,18 +2283,8 @@ impl<'a> Checker<'a> {
         flow: &mut FlowState,
     ) -> Type {
         let Some(target_mod) = self.resolve_module_receiver(object) else {
-            let _ = self.check_expr(object, None, flow);
-            for arg in args {
-                let _ = self.check_expr(arg, None, flow);
-            }
-            self.diagnostics.push(
-                Diagnostic::error(
-                    codes::E1007_UNSUPPORTED_FEATURE,
-                    "las llamadas a métodos (`.metodo(...)`) sobre valores se implementarán en la Fase 13 (Clases)",
-                )
-                .with_label(call_span, "el receptor de `.` no es un módulo importado"),
-            );
-            return Type::Error;
+            let obj_ty = self.check_expr(object, None, flow);
+            return self.check_instance_method_call(&obj_ty, method, args, call_span, flow);
         };
 
         let Some(target_model) = self
@@ -1566,7 +2300,8 @@ impl<'a> Checker<'a> {
 
         let fn_name = &method.name;
         let exists = target_model.functions.contains_key(fn_name)
-            || target_model.module_vars.contains_key(fn_name);
+            || target_model.module_vars.contains_key(fn_name)
+            || target_model.classes.contains_key(fn_name);
 
         if fn_name.starts_with('_') && exists {
             for arg in args {
@@ -1583,6 +2318,10 @@ impl<'a> Checker<'a> {
                 ),
             );
             return Type::Error;
+        }
+
+        if let Some(class) = target_model.classes.get(fn_name) {
+            return self.check_construction(class, args, call_span, flow);
         }
 
         if let Some(sig) = target_model.functions.get(fn_name) {
@@ -1619,6 +2358,95 @@ impl<'a> Checker<'a> {
         Type::Error
     }
 
+    fn check_instance_method_call(
+        &mut self,
+        obj_ty: &Type,
+        method: &Ident,
+        args: &[Expr],
+        call_span: Span,
+        flow: &mut FlowState,
+    ) -> Type {
+        match obj_ty {
+            Type::Class(class_id) => {
+                let Some(info) = self.class_info_for(class_id) else {
+                    for arg in args {
+                        let _ = self.check_expr(arg, None, flow);
+                    }
+                    return Type::Error;
+                };
+                let Some(sig) = info.methods.get(&method.name).cloned() else {
+                    for arg in args {
+                        let _ = self.check_expr(arg, None, flow);
+                    }
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0318_UNKNOWN_MEMBER,
+                            format!(
+                                "la clase `{}` no declara ningún método `{}`",
+                                class_id.name, method.name
+                            ),
+                        )
+                        .with_label(method.span, "método desconocido"),
+                    );
+                    return Type::Error;
+                };
+                if method.name.starts_with('_') && !self.is_inside_own_class(class_id) {
+                    for arg in args {
+                        let _ = self.check_expr(arg, None, flow);
+                    }
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E2011_PRIVATE_SYMBOL,
+                            format!(
+                                "el método `{}` de la clase `{}` es privado",
+                                method.name, class_id.name
+                            ),
+                        )
+                        .with_label(method.span, "no accesible fuera de la clase"),
+                    );
+                    return Type::Error;
+                }
+                let callee_key = format!("{}.{}", class_id.name, method.name);
+                if let Some(ref mut fn_ctx) = self.current_fn {
+                    fn_ctx.direct_calls.insert(callee_key);
+                } else {
+                    self.top_level_calls.push(TopLevelCallSite {
+                        callee: callee_key,
+                        span: call_span,
+                        assigned_globals: flow.assigned.clone(),
+                    });
+                }
+                self.resolved_method_calls.insert(
+                    call_span,
+                    ResolvedMethodCall {
+                        class_id: class_id.clone(),
+                        method_name: method.name.clone(),
+                    },
+                );
+                self.check_signature_args(&sig, args, call_span, flow)
+            }
+            Type::Error => {
+                for arg in args {
+                    let _ = self.check_expr(arg, None, flow);
+                }
+                Type::Error
+            }
+            other => {
+                for arg in args {
+                    let _ = self.check_expr(arg, None, flow);
+                }
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E0318_UNKNOWN_MEMBER,
+                        format!("el tipo `{other}` no tiene métodos invocables"),
+                    )
+                    .with_label(call_span, "solo los objetos de una clase tienen métodos"),
+                );
+                Type::Error
+            }
+        }
+    }
+
     fn check_call(
         &mut self,
         callee: &Ident,
@@ -1653,6 +2481,14 @@ impl<'a> Checker<'a> {
                 .with_label(callee.span, "este nombre no se puede llamar"),
             );
             return Type::Error;
+        }
+
+        // 1b. Construction of a locally declared or directly imported class.
+        if let Some(info) = self.classes.get(&callee.name).cloned() {
+            return self.check_construction(&info, args, call_span, flow);
+        }
+        if let Some(imp) = self.imported_classes.get(&callee.name).cloned() {
+            return self.check_construction(&imp.info, args, call_span, flow);
         }
 
         // 2. Check module-defined user functions.
@@ -2617,6 +3453,12 @@ impl<'a> Checker<'a> {
                 "str" => Type::Str,
                 "range" => Type::Range,
                 other => {
+                    if let Some(class) = self.classes.get(other) {
+                        return Type::Class(class.id.clone());
+                    }
+                    if let Some(imp) = self.imported_classes.get(other) {
+                        return Type::Class(imp.info.id.clone());
+                    }
                     self.diagnostics.push(
                         Diagnostic::error(
                             codes::E0306_UNKNOWN_TYPE,
@@ -2624,12 +3466,45 @@ impl<'a> Checker<'a> {
                         )
                         .with_label(
                             ident.span,
-                            "los tipos admitidos son `int`, `float`, `bool`, `str`, `None`, `range`, `list[T]` y `tuple[...]`",
+                            "los tipos admitidos son `int`, `float`, `bool`, `str`, `None`, `range`, `list[T]`, `tuple[...]` o una clase declarada",
                         ),
                     );
                     Type::Error
                 }
             },
+            TypeExprKind::Qualified(segments) => {
+                let span = ty_expr.span;
+                let Some((class_name, module_segments)) = segments.split_last() else {
+                    return Type::Error;
+                };
+                let raw_mod = module_segments
+                    .iter()
+                    .map(|id| id.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(".");
+                let canonical = self
+                    .imported_module_aliases
+                    .get(&raw_mod)
+                    .map(|(target, _)| target.clone())
+                    .unwrap_or_else(|| self.canonical_import_id(&raw_mod));
+                let found = self
+                    .external_modules
+                    .and_then(|ext| ext.get(&canonical))
+                    .and_then(|model| model.classes.get(&class_name.name))
+                    .cloned();
+                if let Some(class) = found {
+                    Type::Class(class.id)
+                } else {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            codes::E0306_UNKNOWN_TYPE,
+                            format!("tipo desconocido `{}.{}`", raw_mod, class_name.name),
+                        )
+                        .with_label(span, "el módulo no declara esa clase"),
+                    );
+                    Type::Error
+                }
+            }
         }
     }
 
@@ -2700,6 +3575,10 @@ fn collect_assigned_names_in_block(block: &Block, names: &mut BTreeSet<String>) 
             _ => {}
         }
     }
+}
+
+fn is_self_expr(expr: &Expr) -> bool {
+    matches!(&expr.kind, ExprKind::Name(ident) if ident.name == "self")
 }
 
 fn join_module_idents(segments: &[Ident]) -> String {
