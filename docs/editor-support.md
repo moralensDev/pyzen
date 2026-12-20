@@ -1,6 +1,7 @@
 # Soporte de editores
 
-**Estado:** planificado; no implementado.  
+**Estado:** extensión de VS Code implementada en `editors/vscode-pyzen/`
+(Fase 15); LSP y PyCharm pendientes.  
 **Prioridad:** VS Code antes que PyCharm.
 
 ## 1. Objetivo
@@ -35,33 +36,35 @@ estable. Cuando exista un servidor de lenguaje, la extensión podrá usar LSP.
 
 ## 3. VS Code
 
-### 3.1. Primera versión
+### 3.1. Primera versión (implementada)
 
-- Extensión independiente en `editors/vscode-pyzen/`.
-- Gramática TextMate para `.pyzen`.
-- Comando `Pyzen: Build`.
-- Comando `Pyzen: Run`.
-- Comando `Pyzen: Check`.
-- Configuración de la ruta del compilador.
-- Salida del compilador en un canal dedicado.
-- Diagnósticos con ubicación.
+- [x] Extensión independiente en `editors/vscode-pyzen/`.
+- [x] Gramática TextMate para `.pyzen`.
+- [x] Comandos `Pyzen: Build`, `Pyzen: Run`, `Pyzen: Check` y
+  `Pyzen: Test Project`.
+- [x] Configuración de la ruta del compilador (`pyzen.compilerPath`).
+- [x] Salida del compilador en un canal dedicado (`Pyzen`).
+- [x] Diagnósticos con ubicación (JSON del compilador, código, ayuda y
+  etiquetas secundarias como información relacionada).
 
 ### 3.2. Segunda versión
 
 - Language Server Protocol.
 - Diagnósticos en tiempo de edición.
-- Ir a definición.
-- Información al pasar el ratón.
+- [x] Ir a definición (versión básica: documento actual).
+- [x] Información al pasar el ratón (biblioteca incorporada, palabras clave y
+  tipos).
 - Autocompletado básico.
-- Formateo.
+- [x] Formateo básico (espacios finales y salto de línea final).
 
 ### 3.3. Criterios de aceptación
 
-- La extensión reconoce archivos `.pyzen`.
-- El usuario puede compilar desde el editor.
-- Los errores de tipos aparecen en la ubicación correcta.
-- La instalación está documentada.
-- La extensión no necesita Python.
+- [x] La extensión reconoce archivos `.pyzen`.
+- [x] El usuario puede compilar desde el editor (comando en terminal).
+- [x] Los errores de tipos aparecen en la ubicación correcta (columnas
+  1-based del compilador convertidas a rangos 0-based de VS Code).
+- [x] La instalación está documentada (`editors/vscode-pyzen/README.md`).
+- [x] La extensión no necesita Python.
 
 ## 4. PyCharm
 
@@ -150,10 +153,13 @@ resaltar construcciones no admitidas como si fueran válidas.
 
 ## 7. Limitaciones actuales
 
-- No existe CLI `pyzen`.
-- No existe salida JSON.
-- No existe LSP.
-- No existe extensión de VS Code.
+- La extensión de VS Code existe, pero no se ha probado manualmente dentro de
+  una ventana de VS Code en este entorno sin interfaz gráfica; se verifican sus
+  metadatos, gramática, lógica y contrato con el compilador mediante
+  `node --test`.
+- No existe LSP: los diagnósticos se piden al abrir/guardar.
+- Ir a definición solo busca en el documento actual.
+- No hay autocompletado.
 - No existe integración con PyCharm.
 
-Este documento describe el plan, no una implementación existente.
+Este documento describe el plan y el estado real de cada parte.

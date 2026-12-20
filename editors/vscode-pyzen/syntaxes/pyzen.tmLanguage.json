@@ -1,0 +1,148 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Pyzen",
+  "scopeName": "source.pyzen",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#class-def" },
+    { "include": "#function-def" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#builtins" },
+    { "include": "#self" },
+    { "include": "#numbers" },
+    { "include": "#strings" },
+    { "include": "#operators" },
+    { "include": "#punctuation" }
+  ],
+  "repository": {
+    "comments": {
+      "name": "comment.line.number-sign.pyzen",
+      "match": "#.*$"
+    },
+    "class-def": {
+      "match": "\\b(class)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.class.pyzen" },
+        "2": { "name": "entity.name.type.class.pyzen" }
+      }
+    },
+    "function-def": {
+      "match": "\\b(def)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+      "captures": {
+        "1": { "name": "keyword.declaration.function.pyzen" },
+        "2": { "name": "entity.name.function.pyzen" }
+      }
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.pyzen",
+          "match": "\\b(if|elif|else|while|for|break|continue|return|pass)\\b"
+        },
+        {
+          "name": "keyword.operator.word.pyzen",
+          "match": "\\b(and|or|not)\\b"
+        },
+        {
+          "name": "keyword.other.declaration.pyzen",
+          "match": "\\b(def|class|import|from|as)\\b"
+        },
+        {
+          "name": "constant.language.pyzen",
+          "match": "\\b(True|False|None)\\b"
+        },
+        {
+          "name": "invalid.illegal.reserved.pyzen",
+          "match": "\\b(async|await|lambda|global|nonlocal|raise|try|except|finally|with|yield|del|assert|match|case)\\b"
+        }
+      ]
+    },
+    "types": {
+      "name": "support.type.pyzen",
+      "match": "\\b(int|float|bool|str|range)\\b"
+    },
+    "builtins": {
+      "name": "support.function.builtin.pyzen",
+      "match": "\\b(print|eprint|len|range|int|float|str|input|bool|parse_int|parse_float|ord|chr|str_trim|str_upper|str_lower|str_starts_with|str_ends_with|str_contains|str_find|str_replace|str_slice|str_split|str_join|list_push|list_pop|list_concat|list_slice|tuple_to_list|abs|min|max|sum|pow_int|pow_float|sqrt|floor|ceil|round|clamp_int|clamp_float|assert_true|panic|read_file|write_file|append_file|file_exists)\\b"
+    },
+    "self": {
+      "name": "variable.language.self.pyzen",
+      "match": "\\bself\\b"
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.pyzen",
+          "match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*"
+        },
+        {
+          "name": "constant.numeric.octal.pyzen",
+          "match": "\\b0[oO][0-7][0-7_]*"
+        },
+        {
+          "name": "constant.numeric.binary.pyzen",
+          "match": "\\b0[bB][01][01_]*"
+        },
+        {
+          "name": "constant.numeric.float.pyzen",
+          "match": "\\b\\d[\\d_]*\\.\\d[\\d_]*([eE][+-]?\\d+)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.pyzen",
+          "match": "\\b\\d[\\d_]*\\b"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.pyzen",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.pyzen",
+              "match": "\\\\(n|t|r|\\\\|\"|'|0)"
+            },
+            {
+              "name": "invalid.illegal.escape.pyzen",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.pyzen",
+          "begin": "'",
+          "end": "'",
+          "patterns": [
+            {
+              "name": "constant.character.escape.pyzen",
+              "match": "\\\\(n|t|r|\\\\|\"|'|0)"
+            },
+            {
+              "name": "invalid.illegal.escape.pyzen",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "operators": {
+      "name": "keyword.operator.pyzen",
+      "match": "(==|!=|<=|>=|//|\\+|-|\\*|/|%|<|>|=)"
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.separator.pyzen",
+          "match": "[,:.]"
+        },
+        {
+          "name": "punctuation.section.brackets.pyzen",
+          "match": "[\\[\\](){}]"
+        }
+      ]
+    }
+  }
+}

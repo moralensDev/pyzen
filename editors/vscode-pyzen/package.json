@@ -1,0 +1,135 @@
+{
+  "name": "pyzen",
+  "displayName": "Pyzen",
+  "description": "Soporte de Pyzen para VS Code: sintaxis, diagnósticos, compilación y ejecución.",
+  "version": "0.1.0",
+  "publisher": "moralensDev",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/moralensDev/pyzen"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "pyzen",
+    "rust",
+    "compiler"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onLanguage:pyzen"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "pyzen",
+        "aliases": [
+          "Pyzen",
+          "pyzen"
+        ],
+        "extensions": [
+          ".pyzen"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "pyzen",
+        "scopeName": "source.pyzen",
+        "path": "./syntaxes/pyzen.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "pyzen.checkFile",
+        "title": "Pyzen: Check",
+        "category": "Pyzen"
+      },
+      {
+        "command": "pyzen.buildFile",
+        "title": "Pyzen: Build",
+        "category": "Pyzen"
+      },
+      {
+        "command": "pyzen.runFile",
+        "title": "Pyzen: Run",
+        "category": "Pyzen"
+      },
+      {
+        "command": "pyzen.testProject",
+        "title": "Pyzen: Test Project",
+        "category": "Pyzen"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "pyzen.checkFile",
+          "when": "resourceLangId == pyzen",
+          "group": "pyzen@1"
+        },
+        {
+          "command": "pyzen.buildFile",
+          "when": "resourceLangId == pyzen",
+          "group": "pyzen@2"
+        },
+        {
+          "command": "pyzen.runFile",
+          "when": "resourceLangId == pyzen",
+          "group": "pyzen@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "pyzen.checkFile",
+          "when": "resourceLangId == pyzen"
+        },
+        {
+          "command": "pyzen.buildFile",
+          "when": "resourceLangId == pyzen"
+        },
+        {
+          "command": "pyzen.runFile",
+          "when": "resourceLangId == pyzen"
+        },
+        {
+          "command": "pyzen.testProject"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Pyzen",
+      "properties": {
+        "pyzen.compilerPath": {
+          "type": "string",
+          "default": "pyzen",
+          "description": "Ruta al ejecutable del compilador `pyzen` (por defecto se busca en PATH)."
+        },
+        "pyzen.diagnostics.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ejecuta `pyzen check` y publica los diagnósticos en el editor."
+        },
+        "pyzen.diagnostics.onOpen": {
+          "type": "boolean",
+          "default": true,
+          "description": "Comprueba el archivo al abrirlo."
+        },
+        "pyzen.diagnostics.onSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Comprueba el archivo al guardarlo."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/"
+  }
+}

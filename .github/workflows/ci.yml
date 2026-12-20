@@ -43,3 +43,7 @@ jobs:
 
       - name: Pruebas
         run: cargo test --workspace
+
+      - name: Pruebas de la extensión de VS Code
+        working-directory: editors/vscode-pyzen
+        run: node --test test/

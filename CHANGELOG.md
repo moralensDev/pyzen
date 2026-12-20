@@ -9,6 +9,15 @@ y el proyecto utiliza versionado semántico.
 
 ### Añadido
 
+- Integración con VS Code (Fase 15):
+  - Extensión en `editors/vscode-pyzen/`: gramática TextMate para `.pyzen`,
+    configuración del lenguaje, diagnósticos desde `pyzen check --format json`
+    (con conversión de posiciones y etiquetas relacionadas), comandos
+    `Check`/`Build`/`Run`/`Test Project`, ir a definición, hover, esquema de
+    símbolos y formateo básico.
+  - Ajustes `pyzen.compilerPath`, `pyzen.diagnostics.enabled/onOpen/onSave`.
+  - Pruebas con `node:test` (sin dependencias): lógica pura, metadatos,
+    gramática y contrato JSON real con el compilador.
 - Pruebas completas y estabilidad (Fase 14):
   - Fuzzing determinista del frontend (`crates/pyzen-cli/tests/stability.rs`):
     prefijos del corpus, mutaciones con caracteres multibyte, truncados y
