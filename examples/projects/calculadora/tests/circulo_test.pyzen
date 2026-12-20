@@ -1,0 +1,4 @@
+from geometria.circulo import area_aproximada, ESCALA_PI
+
+assert_true(ESCALA_PI == 3, "ESCALA_PI debe ser 3")
+assert_true(area_aproximada(4) == 48, "area_aproximada(4) debe ser 48")

@@ -308,9 +308,30 @@ impl Builtin {
     }
 }
 
+/// Cross-module symbol reference resolved during semantic analysis.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct QualifiedSymbol {
+    /// Logical dotted module identifier (empty `""` for the entry module itself).
+    pub module: String,
+    /// Original symbol name defined in `module`.
+    pub name: String,
+}
+
+impl QualifiedSymbol {
+    /// Canonical IR symbol name (`"mod.sub::sym"` for imported modules, `"sym"` for entry).
+    #[must_use]
+    pub fn canonical_ir_name(&self) -> String {
+        if self.module.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{}::{}", self.module, self.name)
+        }
+    }
+}
+
 /// Semantic summary produced after type-checking a program.
 ///
-/// Serves as the typed symbol table contract for future IR lowering (Phase 6).
+/// Serves as the typed symbol table contract for IR lowering.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SemanticModel {
     /// Module-level variables indexed by name.
@@ -319,4 +340,8 @@ pub struct SemanticModel {
     pub functions: BTreeMap<String, FuncSig>,
     /// Local symbol tables for each top-level function indexed by function name.
     pub function_locals: BTreeMap<String, BTreeMap<String, VarSymbol>>,
+    /// Cross-module function calls indexed by call expression [`Span`].
+    pub resolved_calls: BTreeMap<Span, QualifiedSymbol>,
+    /// Cross-module global variable reads indexed by expression [`Span`].
+    pub resolved_attrs: BTreeMap<Span, QualifiedSymbol>,
 }

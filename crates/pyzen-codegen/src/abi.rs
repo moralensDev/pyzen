@@ -8,16 +8,41 @@ use pyzen_ir::{IrFunction, IrModule, IrType};
 /// Exported C-ABI entry symbol for top-level module initialization (`$module_init`).
 pub const MODULE_INIT_SYMBOL: &str = "pyzen_module_init";
 
-/// Mangled object symbol for a user-defined Pyzen function (avoids colliding with `main`/`libc`).
+/// Mangled object symbol for a user-defined Pyzen function (avoids colliding with `main`/`libc`
+/// and encodes multi-module `pkg.mod::fn` names into portable ASCII symbol identifiers).
 #[must_use]
 pub fn mangle_user_function(name: &str) -> String {
-    format!("pyzen_fn_{name}")
+    if name.contains(':') || name.contains('.') {
+        format!("pyzen_mfn_{}", encode_qualified_symbol(name))
+    } else {
+        format!("pyzen_fn_{name}")
+    }
 }
 
 /// Mangled object data symbol for a module-level global variable slot.
 #[must_use]
 pub fn mangle_global_slot(id: u32, name: &str) -> String {
-    format!("pyzen_global_{id}_{name}")
+    if name.contains(':') || name.contains('.') {
+        format!("pyzen_mglobal_{id}_{}", encode_qualified_symbol(name))
+    } else {
+        format!("pyzen_global_{id}_{name}")
+    }
+}
+
+fn encode_qualified_symbol(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 8);
+    for ch in raw.chars() {
+        match ch {
+            '_' => out.push_str("__"),
+            '.' => out.push_str("_d_"),
+            ':' => out.push_str("_c_"),
+            c if c.is_ascii_alphanumeric() => out.push(c),
+            c => {
+                out.push_str(&format!("_u{:x}_", u32::from(c)));
+            }
+        }
+    }
+    out
 }
 
 /// External runtime symbols imported by generated object files from `libpyzen_runtime.a`.

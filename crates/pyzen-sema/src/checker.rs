@@ -3,13 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pyzen_ast::{
-    AssignTarget, BinaryOp, Block, CmpOp, Expr, ExprKind, Ident, Param, Program, Stmt, StmtKind,
-    TypeExpr, TypeExprKind, UnaryOp,
+    AssignTarget, BinaryOp, Block, CmpOp, Expr, ExprKind, Ident, ImportItem, Param, Program, Stmt,
+    StmtKind, TypeExpr, TypeExprKind, UnaryOp,
 };
 use pyzen_diagnostics::{Diagnostic, codes};
 use pyzen_source::Span;
 
-use crate::types::{Builtin, FuncSig, SemanticModel, Type, VarSymbol};
+use crate::types::{Builtin, FuncSig, QualifiedSymbol, SemanticModel, Type, VarSymbol};
 
 #[derive(Clone, Debug)]
 struct FlowState {
@@ -49,8 +49,33 @@ struct FunctionCtx {
     direct_calls: BTreeSet<String>,
 }
 
-pub(crate) struct Checker {
+#[derive(Clone, Debug)]
+struct ImportedFunc {
+    module: String,
+    original_name: String,
+    sig: FuncSig,
+    import_span: Span,
+}
+
+#[derive(Clone, Debug)]
+struct ImportedVar {
+    module: String,
+    original_name: String,
+    ty: Type,
+    import_span: Span,
+}
+
+pub(crate) struct Checker<'a> {
     diagnostics: Vec<Diagnostic>,
+    external_modules: Option<&'a BTreeMap<String, SemanticModel>>,
+    suppressed_missing_modules: Option<&'a BTreeSet<String>>,
+    import_id_remap: Option<&'a BTreeMap<String, String>>,
+    imported_module_aliases: BTreeMap<String, (String, Span)>,
+    imported_package_roots: BTreeMap<String, Span>,
+    imported_funcs: BTreeMap<String, ImportedFunc>,
+    imported_vars: BTreeMap<String, ImportedVar>,
+    resolved_calls: BTreeMap<Span, QualifiedSymbol>,
+    resolved_attrs: BTreeMap<Span, QualifiedSymbol>,
     functions: BTreeMap<String, FuncSig>,
     duplicate_func_spans: BTreeSet<Span>,
     module_vars: BTreeMap<String, VarSymbol>,
@@ -64,10 +89,28 @@ pub(crate) struct Checker {
     loop_depth: usize,
 }
 
-impl Checker {
+impl<'a> Checker<'a> {
     pub(crate) fn new(initial_diagnostics: Vec<Diagnostic>) -> Self {
+        Self::with_imports(initial_diagnostics, None, None, None)
+    }
+
+    pub(crate) fn with_imports(
+        initial_diagnostics: Vec<Diagnostic>,
+        external_modules: Option<&'a BTreeMap<String, SemanticModel>>,
+        suppressed_missing_modules: Option<&'a BTreeSet<String>>,
+        import_id_remap: Option<&'a BTreeMap<String, String>>,
+    ) -> Self {
         Self {
             diagnostics: initial_diagnostics,
+            external_modules,
+            suppressed_missing_modules,
+            import_id_remap,
+            imported_module_aliases: BTreeMap::new(),
+            imported_package_roots: BTreeMap::new(),
+            imported_funcs: BTreeMap::new(),
+            imported_vars: BTreeMap::new(),
+            resolved_calls: BTreeMap::new(),
+            resolved_attrs: BTreeMap::new(),
             functions: BTreeMap::new(),
             duplicate_func_spans: BTreeSet::new(),
             module_vars: BTreeMap::new(),
@@ -83,6 +126,19 @@ impl Checker {
     }
 
     pub(crate) fn check_program(mut self, program: &Program) -> (SemanticModel, Vec<Diagnostic>) {
+        // Pass 0: Process all top-level `import` and `from ... import ...` bindings first.
+        for stmt in &program.statements {
+            match &stmt.kind {
+                StmtKind::Import { module, alias } => {
+                    self.collect_import(module, alias.as_ref(), stmt.span);
+                }
+                StmtKind::FromImport { module, items } => {
+                    self.collect_from_import(module, items, stmt.span);
+                }
+                _ => {}
+            }
+        }
+
         // Pass 1: Collect all top-level function signatures so forward references work.
         for stmt in &program.statements {
             if let StmtKind::FuncDef {
@@ -101,7 +157,10 @@ impl Checker {
         let mut module_flow = FlowState::new();
         let mut warned_unreachable = false;
         for stmt in &program.statements {
-            if matches!(stmt.kind, StmtKind::FuncDef { .. }) {
+            if matches!(
+                stmt.kind,
+                StmtKind::FuncDef { .. } | StmtKind::Import { .. } | StmtKind::FromImport { .. }
+            ) {
                 continue;
             }
             if !module_flow.reachable && !warned_unreachable {
@@ -133,21 +192,186 @@ impl Checker {
             module_vars: self.module_vars,
             functions: self.functions,
             function_locals: self.function_locals,
+            resolved_calls: self.resolved_calls,
+            resolved_attrs: self.resolved_attrs,
         };
         (model, self.diagnostics)
     }
 
-    fn collect_func_sig(&mut self, name: &Ident, params: &[Param], return_type: &TypeExpr) {
-        if let Some(existing) = self.functions.get(&name.name) {
-            self.duplicate_func_spans.insert(name.span);
+    fn canonical_import_id(&self, raw_mod_path: &str) -> String {
+        self.import_id_remap
+            .and_then(|m| m.get(raw_mod_path))
+            .cloned()
+            .unwrap_or_else(|| raw_mod_path.to_owned())
+    }
+
+    fn collect_import(&mut self, module: &[Ident], alias: Option<&Ident>, stmt_span: Span) {
+        let raw_mod_path = join_module_idents(module);
+        let canonical_id = self.canonical_import_id(&raw_mod_path);
+        let Some(target_ok) =
+            self.ensure_imported_module_loaded(&raw_mod_path, &canonical_id, stmt_span)
+        else {
+            return;
+        };
+        let _ = target_ok;
+
+        if let Some(al) = alias {
+            if let Some(prev_span) = self.existing_top_level_binding(&al.name) {
+                self.emit_duplicate_binding(&al.name, al.span, prev_span);
+                return;
+            }
+            self.imported_module_aliases
+                .insert(al.name.clone(), (canonical_id, al.span));
+        } else if module.len() == 1 {
+            let id = &module[0];
+            if let Some(prev_span) = self.existing_top_level_binding(&id.name) {
+                self.emit_duplicate_binding(&id.name, id.span, prev_span);
+                return;
+            }
+            self.imported_module_aliases
+                .insert(id.name.clone(), (canonical_id, id.span));
+        } else {
+            // Dotted `import pkg.sub` without `as`: allow `pkg.sub.member` and reserve root `pkg`
+            // against colliding functions/variables/direct aliases while allowing sibling `import pkg.other`!
+            let root = &module[0];
+            if let Some(prev_span) = self.existing_non_package_top_binding(&root.name) {
+                self.emit_duplicate_binding(&root.name, root.span, prev_span);
+                return;
+            }
+            self.imported_package_roots
+                .entry(root.name.clone())
+                .or_insert(root.span);
+            self.imported_module_aliases
+                .insert(raw_mod_path, (canonical_id, stmt_span));
+        }
+    }
+
+    fn collect_from_import(&mut self, module: &[Ident], items: &[ImportItem], stmt_span: Span) {
+        let raw_mod_path = join_module_idents(module);
+        let canonical_id = self.canonical_import_id(&raw_mod_path);
+        let Some(target_model) = self
+            .ensure_imported_module_loaded(&raw_mod_path, &canonical_id, stmt_span)
+            .cloned()
+        else {
+            return;
+        };
+
+        for item in items {
+            let orig_name = &item.name.name;
+            let bind_ident = item.alias.as_ref().unwrap_or(&item.name);
+
+            if let Some(prev_span) = self.existing_top_level_binding(&bind_ident.name) {
+                self.emit_duplicate_binding(&bind_ident.name, bind_ident.span, prev_span);
+                continue;
+            }
+
+            let exists_in_target = target_model.functions.contains_key(orig_name)
+                || target_model.module_vars.contains_key(orig_name);
+
+            if orig_name.starts_with('_') && exists_in_target {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E2011_PRIVATE_SYMBOL,
+                        format!("el símbolo `{orig_name}` del módulo `{raw_mod_path}` es privado"),
+                    )
+                    .with_label(
+                        item.name.span,
+                        "los símbolos con prefijo `_` no son visibles fuera de su módulo",
+                    ),
+                );
+                continue;
+            }
+
+            if let Some(sig) = target_model.functions.get(orig_name) {
+                self.imported_funcs.insert(
+                    bind_ident.name.clone(),
+                    ImportedFunc {
+                        module: canonical_id.clone(),
+                        original_name: orig_name.clone(),
+                        sig: sig.clone(),
+                        import_span: bind_ident.span,
+                    },
+                );
+            } else if let Some(var) = target_model.module_vars.get(orig_name) {
+                self.imported_vars.insert(
+                    bind_ident.name.clone(),
+                    ImportedVar {
+                        module: canonical_id.clone(),
+                        original_name: orig_name.clone(),
+                        ty: var.ty.clone(),
+                        import_span: bind_ident.span,
+                    },
+                );
+            } else {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        codes::E2001_UNDEFINED_NAME,
+                        format!(
+                            "el módulo `{raw_mod_path}` no exporta ningún símbolo llamado `{orig_name}`"
+                        ),
+                    )
+                    .with_label(item.name.span, "símbolo inexistente en el módulo importado"),
+                );
+            }
+        }
+    }
+
+    fn ensure_imported_module_loaded(
+        &mut self,
+        raw_mod_path: &str,
+        canonical_id: &str,
+        span: Span,
+    ) -> Option<&'a SemanticModel> {
+        if let Some(ext) = self.external_modules
+            && let Some(model) = ext.get(canonical_id)
+        {
+            return Some(model);
+        }
+        let already_reported = self
+            .suppressed_missing_modules
+            .is_some_and(|s| s.contains(raw_mod_path));
+        if !already_reported {
             self.diagnostics.push(
                 Diagnostic::error(
-                    codes::E2002_DUPLICATE_DEFINITION,
-                    format!("la función `{}` ya está definida en este módulo", name.name),
+                    codes::E2009_MODULE_NOT_FOUND,
+                    format!("no se encontró el módulo `{raw_mod_path}`"),
                 )
-                .with_label(name.span, "definición de función duplicada")
-                .with_secondary_label(existing.name_span, "definida previamente aquí"),
+                .with_label(span, "módulo inexistente o fuera de las rutas del proyecto"),
             );
+        }
+        None
+    }
+
+    fn existing_non_package_top_binding(&self, name: &str) -> Option<Span> {
+        self.module_vars
+            .get(name)
+            .map(|v| v.decl_span)
+            .or_else(|| self.functions.get(name).map(|f| f.name_span))
+            .or_else(|| self.imported_funcs.get(name).map(|f| f.import_span))
+            .or_else(|| self.imported_vars.get(name).map(|v| v.import_span))
+            .or_else(|| self.imported_module_aliases.get(name).map(|(_, sp)| *sp))
+    }
+
+    fn existing_top_level_binding(&self, name: &str) -> Option<Span> {
+        self.existing_non_package_top_binding(name)
+            .or_else(|| self.imported_package_roots.get(name).copied())
+    }
+
+    fn emit_duplicate_binding(&mut self, name: &str, span: Span, prev_span: Span) {
+        self.diagnostics.push(
+            Diagnostic::error(
+                codes::E2002_DUPLICATE_DEFINITION,
+                format!("el nombre `{name}` ya está definido o importado en este módulo"),
+            )
+            .with_label(span, "definición duplicada")
+            .with_secondary_label(prev_span, "declarado o importado previamente aquí"),
+        );
+    }
+
+    fn collect_func_sig(&mut self, name: &Ident, params: &[Param], return_type: &TypeExpr) {
+        if let Some(prev_span) = self.existing_top_level_binding(&name.name) {
+            self.duplicate_func_spans.insert(name.span);
+            self.emit_duplicate_binding(&name.name, name.span, prev_span);
             return;
         }
 
@@ -366,21 +590,21 @@ impl Checker {
             StmtKind::Assign { target, value } => match target {
                 AssignTarget::Name(name) => {
                     if self.current_fn.is_none()
-                        && let Some(func) = self.functions.get(&name.name)
+                        && let Some(prev_span) = self
+                            .functions
+                            .get(&name.name)
+                            .map(|f| f.name_span)
+                            .or_else(|| self.imported_funcs.get(&name.name).map(|f| f.import_span))
+                            .or_else(|| self.imported_vars.get(&name.name).map(|v| v.import_span))
+                            .or_else(|| {
+                                self.imported_module_aliases
+                                    .get(&name.name)
+                                    .map(|(_, sp)| *sp)
+                            })
+                            .or_else(|| self.imported_package_roots.get(&name.name).copied())
                     {
-                        let fn_span = func.name_span;
                         let _ = self.check_expr(value, None, flow);
-                        self.diagnostics.push(
-                            Diagnostic::error(
-                                codes::E2002_DUPLICATE_DEFINITION,
-                                format!(
-                                    "el nombre `{}` ya está definido como función en este módulo",
-                                    name.name
-                                ),
-                            )
-                            .with_label(name.span, "colisión con nombre de función")
-                            .with_secondary_label(fn_span, "función definida aquí"),
-                        );
+                        self.emit_duplicate_binding(&name.name, name.span, prev_span);
                         return;
                     }
 
@@ -628,20 +852,20 @@ impl Checker {
                 let elem_ty = self.resolve_iterable_element(&iter_ty, iter.span);
 
                 if self.current_fn.is_none()
-                    && let Some(func) = self.functions.get(&target.name)
+                    && let Some(prev_span) = self
+                        .functions
+                        .get(&target.name)
+                        .map(|f| f.name_span)
+                        .or_else(|| self.imported_funcs.get(&target.name).map(|f| f.import_span))
+                        .or_else(|| self.imported_vars.get(&target.name).map(|v| v.import_span))
+                        .or_else(|| {
+                            self.imported_module_aliases
+                                .get(&target.name)
+                                .map(|(_, sp)| *sp)
+                        })
+                        .or_else(|| self.imported_package_roots.get(&target.name).copied())
                 {
-                    let fn_span = func.name_span;
-                    self.diagnostics.push(
-                        Diagnostic::error(
-                            codes::E2002_DUPLICATE_DEFINITION,
-                            format!(
-                                "la variable de bucle `{}` colisiona con una función del módulo",
-                                target.name
-                            ),
-                        )
-                        .with_label(target.span, "definición duplicada")
-                        .with_secondary_label(fn_span, "función definida aquí"),
-                    );
+                    self.emit_duplicate_binding(&target.name, target.span, prev_span);
                 } else if let Some(existing) = self.lookup_var_in_current_scope(&target.name) {
                     let _ = self.check_assignable(
                         &existing.ty,
@@ -674,7 +898,7 @@ impl Checker {
                 flow.assigned = entry_assigned;
             }
 
-            StmtKind::FuncDef { .. } => {}
+            StmtKind::FuncDef { .. } | StmtKind::Import { .. } | StmtKind::FromImport { .. } => {}
         }
     }
 
@@ -689,7 +913,15 @@ impl Checker {
 
             ExprKind::Paren(inner) => self.check_expr(inner, expected, flow),
 
-            ExprKind::Name(ident) => self.check_name_read(ident, flow),
+            ExprKind::Name(ident) => self.check_name_read(ident, expr.span, flow),
+
+            ExprKind::Attr { object, attr } => self.check_attr_read(object, attr, expr.span, flow),
+
+            ExprKind::MethodCall {
+                object,
+                method,
+                args,
+            } => self.check_method_call(object, method, args, expr.span, flow),
 
             ExprKind::Unary { op, operand } => {
                 let operand_ty = self.check_expr(operand, None, flow);
@@ -1076,7 +1308,7 @@ impl Checker {
         }
     }
 
-    fn check_name_read(&mut self, ident: &Ident, flow: &FlowState) -> Type {
+    fn check_name_read(&mut self, ident: &Ident, expr_span: Span, flow: &FlowState) -> Type {
         if let Some(ref mut fn_ctx) = self.current_fn {
             if let Some(sym) = fn_ctx.locals.get(&ident.name) {
                 let ty = sym.ty.clone();
@@ -1150,7 +1382,21 @@ impl Checker {
             return ty;
         }
 
-        if self.functions.contains_key(&ident.name) || Builtin::from_name(&ident.name).is_some() {
+        if let Some(imp_var) = self.imported_vars.get(&ident.name) {
+            self.resolved_attrs.insert(
+                expr_span,
+                QualifiedSymbol {
+                    module: imp_var.module.clone(),
+                    name: imp_var.original_name.clone(),
+                },
+            );
+            return imp_var.ty.clone();
+        }
+
+        if self.functions.contains_key(&ident.name)
+            || self.imported_funcs.contains_key(&ident.name)
+            || Builtin::from_name(&ident.name).is_some()
+        {
             self.diagnostics.push(
                 Diagnostic::error(
                     codes::E2008_INVALID_SCOPE,
@@ -1160,6 +1406,22 @@ impl Checker {
                     ),
                 )
                 .with_label(ident.span, "llama a la función con `(...)`"),
+            );
+            return Type::Error;
+        }
+
+        if self.imported_module_aliases.contains_key(&ident.name)
+            || self.imported_package_roots.contains_key(&ident.name)
+        {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E2008_INVALID_SCOPE,
+                    format!(
+                        "`{}` es un módulo importado y no puede usarse como valor",
+                        ident.name
+                    ),
+                )
+                .with_label(ident.span, "accede a un símbolo del módulo con `.nombre`"),
             );
             return Type::Error;
         }
@@ -1174,6 +1436,189 @@ impl Checker {
         Type::Error
     }
 
+    fn resolve_module_receiver(&self, object: &Expr) -> Option<String> {
+        let dotted = extract_dotted_expr_path(object)?;
+        // Avoid resolving `m.x` as a module if `m` is shadowed by a local variable!
+        if let Some(first_seg) = dotted.split('.').next()
+            && let Some(ref fn_ctx) = self.current_fn
+            && (fn_ctx.locals.contains_key(first_seg)
+                || fn_ctx.precollected_locals.contains(first_seg))
+        {
+            return None;
+        }
+        self.imported_module_aliases
+            .get(&dotted)
+            .map(|(target, _)| target.clone())
+    }
+
+    fn check_attr_read(
+        &mut self,
+        object: &Expr,
+        attr: &Ident,
+        expr_span: Span,
+        flow: &mut FlowState,
+    ) -> Type {
+        let Some(target_mod) = self.resolve_module_receiver(object) else {
+            let _ = self.check_expr(object, None, flow);
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1007_UNSUPPORTED_FEATURE,
+                    "el acceso a atributos (`.`) sobre valores que no son módulos importados se implementará en la Fase 13 (Clases)",
+                )
+                .with_label(expr_span, "el receptor de `.` no es un módulo importado"),
+            );
+            return Type::Error;
+        };
+
+        let Some(target_model) = self
+            .external_modules
+            .and_then(|ext| ext.get(&target_mod))
+            .cloned()
+        else {
+            return Type::Error;
+        };
+
+        let member = &attr.name;
+        let exists = target_model.module_vars.contains_key(member)
+            || target_model.functions.contains_key(member);
+
+        if member.starts_with('_') && exists {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E2011_PRIVATE_SYMBOL,
+                    format!("el símbolo `{member}` del módulo `{target_mod}` es privado"),
+                )
+                .with_label(
+                    attr.span,
+                    "los símbolos con prefijo `_` no son visibles fuera de su módulo",
+                ),
+            );
+            return Type::Error;
+        }
+
+        if let Some(var) = target_model.module_vars.get(member) {
+            self.resolved_attrs.insert(
+                expr_span,
+                QualifiedSymbol {
+                    module: target_mod,
+                    name: member.clone(),
+                },
+            );
+            return var.ty.clone();
+        }
+
+        if target_model.functions.contains_key(member) {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E2008_INVALID_SCOPE,
+                    format!(
+                        "`{target_mod}.{member}` es una función y las funciones no pueden usarse como valores"
+                    ),
+                )
+                .with_label(attr.span, "llama a la función con `(...)`"),
+            );
+            return Type::Error;
+        }
+
+        self.diagnostics.push(
+            Diagnostic::error(
+                codes::E2001_UNDEFINED_NAME,
+                format!("el módulo `{target_mod}` no contiene ningún símbolo llamado `{member}`"),
+            )
+            .with_label(attr.span, "símbolo no definido en el módulo"),
+        );
+        Type::Error
+    }
+
+    fn check_method_call(
+        &mut self,
+        object: &Expr,
+        method: &Ident,
+        args: &[Expr],
+        call_span: Span,
+        flow: &mut FlowState,
+    ) -> Type {
+        let Some(target_mod) = self.resolve_module_receiver(object) else {
+            let _ = self.check_expr(object, None, flow);
+            for arg in args {
+                let _ = self.check_expr(arg, None, flow);
+            }
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1007_UNSUPPORTED_FEATURE,
+                    "las llamadas a métodos (`.metodo(...)`) sobre valores se implementarán en la Fase 13 (Clases)",
+                )
+                .with_label(call_span, "el receptor de `.` no es un módulo importado"),
+            );
+            return Type::Error;
+        };
+
+        let Some(target_model) = self
+            .external_modules
+            .and_then(|ext| ext.get(&target_mod))
+            .cloned()
+        else {
+            for arg in args {
+                let _ = self.check_expr(arg, None, flow);
+            }
+            return Type::Error;
+        };
+
+        let fn_name = &method.name;
+        let exists = target_model.functions.contains_key(fn_name)
+            || target_model.module_vars.contains_key(fn_name);
+
+        if fn_name.starts_with('_') && exists {
+            for arg in args {
+                let _ = self.check_expr(arg, None, flow);
+            }
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E2011_PRIVATE_SYMBOL,
+                    format!("la función `{fn_name}` del módulo `{target_mod}` es privada"),
+                )
+                .with_label(
+                    method.span,
+                    "los símbolos con prefijo `_` no son visibles fuera de su módulo",
+                ),
+            );
+            return Type::Error;
+        }
+
+        if let Some(sig) = target_model.functions.get(fn_name) {
+            self.resolved_calls.insert(
+                call_span,
+                QualifiedSymbol {
+                    module: target_mod,
+                    name: fn_name.clone(),
+                },
+            );
+            return self.check_signature_args(sig, args, call_span, flow);
+        }
+
+        for arg in args {
+            let _ = self.check_expr(arg, None, flow);
+        }
+        if target_model.module_vars.contains_key(fn_name) {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E0308_NOT_CALLABLE,
+                    format!("`{target_mod}.{fn_name}` es una variable, no una función invocable"),
+                )
+                .with_label(method.span, "este símbolo no se puede llamar"),
+            );
+        } else {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E2001_UNDEFINED_NAME,
+                    format!("el módulo `{target_mod}` no exporta ninguna función `{fn_name}`"),
+                )
+                .with_label(method.span, "función no definida en el módulo"),
+            );
+        }
+        Type::Error
+    }
+
     fn check_call(
         &mut self,
         callee: &Ident,
@@ -1181,13 +1626,19 @@ impl Checker {
         call_span: Span,
         flow: &mut FlowState,
     ) -> Type {
-        // 1. Check if shadowed by a local or module variable (`E0308_NOT_CALLABLE`).
+        // 1. Check if shadowed by a local, module, or imported variable/module (`E0308_NOT_CALLABLE`).
         let shadowed_var = if let Some(ref fn_ctx) = self.current_fn {
             fn_ctx.locals.contains_key(&callee.name)
                 || fn_ctx.precollected_locals.contains(&callee.name)
                 || self.module_vars.contains_key(&callee.name)
+                || self.imported_vars.contains_key(&callee.name)
+                || self.imported_module_aliases.contains_key(&callee.name)
+                || self.imported_package_roots.contains_key(&callee.name)
         } else {
             self.module_vars.contains_key(&callee.name)
+                || self.imported_vars.contains_key(&callee.name)
+                || self.imported_module_aliases.contains_key(&callee.name)
+                || self.imported_package_roots.contains_key(&callee.name)
         };
 
         if shadowed_var {
@@ -1197,10 +1648,7 @@ impl Checker {
             self.diagnostics.push(
                 Diagnostic::error(
                     codes::E0308_NOT_CALLABLE,
-                    format!(
-                        "`{}` es una variable, no una función invocable",
-                        callee.name
-                    ),
+                    format!("`{}` no es una función invocable", callee.name),
                 )
                 .with_label(callee.span, "este nombre no se puede llamar"),
             );
@@ -1218,36 +1666,19 @@ impl Checker {
                     assigned_globals: flow.assigned.clone(),
                 });
             }
+            return self.check_signature_args(&sig, args, call_span, flow);
+        }
 
-            if args.len() != sig.params.len() {
-                for arg in args {
-                    let _ = self.check_expr(arg, None, flow);
-                }
-                self.diagnostics.push(
-                    Diagnostic::error(
-                        codes::E0309_WRONG_ARITY,
-                        format!(
-                            "la función `{}` esperaba {} argumento(s), pero recibió {}",
-                            sig.name,
-                            sig.params.len(),
-                            args.len()
-                        ),
-                    )
-                    .with_label(call_span, "número de argumentos incorrecto"),
-                );
-                return sig.return_type;
-            }
-
-            for (arg_expr, (_, param_ty)) in args.iter().zip(sig.params.iter()) {
-                let actual_ty = self.check_expr(arg_expr, Some(param_ty), flow);
-                let _ = self.check_assignable(
-                    param_ty,
-                    &actual_ty,
-                    arg_expr.span,
-                    AssignContext::Argument,
-                );
-            }
-            return sig.return_type;
+        // 2b. Check directly imported functions (`from mod import fn [as alias]`).
+        if let Some(imp_fn) = self.imported_funcs.get(&callee.name).cloned() {
+            self.resolved_calls.insert(
+                call_span,
+                QualifiedSymbol {
+                    module: imp_fn.module,
+                    name: imp_fn.original_name,
+                },
+            );
+            return self.check_signature_args(&imp_fn.sig, args, call_span, flow);
         }
 
         // 3. Check builtin functions.
@@ -1267,6 +1698,40 @@ impl Checker {
             .with_label(callee.span, "no existe ninguna función con este nombre"),
         );
         Type::Error
+    }
+
+    fn check_signature_args(
+        &mut self,
+        sig: &FuncSig,
+        args: &[Expr],
+        call_span: Span,
+        flow: &mut FlowState,
+    ) -> Type {
+        if args.len() != sig.params.len() {
+            for arg in args {
+                let _ = self.check_expr(arg, None, flow);
+            }
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E0309_WRONG_ARITY,
+                    format!(
+                        "la función `{}` esperaba {} argumento(s), pero recibió {}",
+                        sig.name,
+                        sig.params.len(),
+                        args.len()
+                    ),
+                )
+                .with_label(call_span, "número de argumentos incorrecto"),
+            );
+            return sig.return_type.clone();
+        }
+
+        for (arg_expr, (_, param_ty)) in args.iter().zip(sig.params.iter()) {
+            let actual_ty = self.check_expr(arg_expr, Some(param_ty), flow);
+            let _ =
+                self.check_assignable(param_ty, &actual_ty, arg_expr.span, AssignContext::Argument);
+        }
+        sig.return_type.clone()
     }
 
     fn check_builtin_call(
@@ -2172,10 +2637,7 @@ impl Checker {
         if let Some(ref fn_ctx) = self.current_fn {
             fn_ctx.locals.get(name).map(|v| v.decl_span)
         } else {
-            self.module_vars
-                .get(name)
-                .map(|v| v.decl_span)
-                .or_else(|| self.functions.get(name).map(|f| f.name_span))
+            self.existing_top_level_binding(name)
         }
     }
 
@@ -2237,5 +2699,26 @@ fn collect_assigned_names_in_block(block: &Block, names: &mut BTreeSet<String>) 
             }
             _ => {}
         }
+    }
+}
+
+fn join_module_idents(segments: &[Ident]) -> String {
+    segments
+        .iter()
+        .map(|id| id.name.as_str())
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+fn extract_dotted_expr_path(expr: &Expr) -> Option<String> {
+    match &expr.kind {
+        ExprKind::Name(id) => Some(id.name.clone()),
+        ExprKind::Attr { object, attr } => {
+            let mut prefix = extract_dotted_expr_path(object)?;
+            prefix.push('.');
+            prefix.push_str(&attr.name);
+            Some(prefix)
+        }
+        _ => None,
     }
 }

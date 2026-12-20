@@ -1,8 +1,9 @@
 # Compatibilidad con Python
 
-**Estado:** todas las construcciones especificadas de Pyzen 0.1 y su biblioteca
-estándar nativa (Fases 3 a 11) están **implementadas de extremo a extremo** y
-probadas compilando y ejecutando binarios nativos autónomos en Linux `x86-64`.
+**Estado:** todas las construcciones especificadas de Pyzen 0.1, su biblioteca
+estándar nativa y el sistema de módulos y proyectos (Fases 3 a 12) están
+**implementadas de extremo a extremo** y probadas compilando y ejecutando
+binarios nativos autónomos en Linux `x86-64`.
 
 ## 1. Objetivo de compatibilidad
 
@@ -59,6 +60,7 @@ Pyzen 0.1 están implementadas y verificadas en ejecución nativa autónoma**
 | Cadenas inmutables | Especificado | Sí (Ejecutable nativo) |
 | `print`, `eprint`, `len`, `range`, `int`, `float`, `str`, `input` | Especificado | Sí (Ejecutable nativo) |
 | Biblioteca estándar Fase 11 (`parse_*`, `ord`/`chr`, `str_*`, `list_*`, `tuple_to_list`, `abs`/`min`/`max`/`sum`/`pow_*`/`sqrt`/`floor`/`ceil`/`round`/`clamp_*`, `assert_true`/`panic`, `*_file`) | Especificado | Sí (Ejecutable nativo, ver [stdlib.md](stdlib.md)) |
+| Módulos e importaciones Fase 12 (`import a.b [as c]`, `from a.b import x [as y]`, visibilidad `_`, `[dependencies]`, `pyzen.lock`) | Especificado | Sí (Ejecutable nativo, ver [modules.md](modules.md)) |
 | Comentarios de línea | Especificado | Sí (Ejecutable nativo) |
 | Indentación con espacios o tabuladores | Especificado | Sí (Ejecutable nativo) |
 | Continuación implícita dentro de corchetes | Especificado | Sí (Ejecutable nativo) |
@@ -88,7 +90,7 @@ Pyzen 0.1 están implementadas y verificadas en ejecución nativa autónoma**
 | `print` | Varios argumentos | Un argumento | Simplificación |
 | `range` | 1-3 argumentos | 1-3 argumentos (`int`) | Compatible con Python |
 | `input` en EOF | `EOFError` | Cadena vacía | Sin excepciones |
-| Módulos | Importaciones | Un archivo | Fase 12 |
+| Módulos | Importaciones dinámicas arbitrarias | Grafo estático acíclico (`import` / `from ... import`, visibilidad `_`, `[dependencies]`) | Reproducibilidad AOT y detección de ciclos (`E2010`) |
 | Excepciones | `try`/`except` | No hay | Fase posterior |
 | Memoria | GC | Arena | Simplicidad |
 
@@ -116,11 +118,11 @@ No se admiten, aunque existen en Python:
 - `global`, `nonlocal`
 - `raise`, `try`, `except`, `finally`
 - `class`
-- `import`, `from ... import ...`
+- `from m import *`, importaciones relativas (`from .m import x`) e `import` dentro de bloques (`import` y `from ... import` de nivel superior sí se admiten desde Fase 12)
 - `pass` sí se admite; `...` (Ellipsis) no
 - `;` (punto y coma)
 - Continuación con `\`
-- Atributos `obj.campo`
+- Atributos sobre objetos de usuario `obj.campo` (se admite calificación de módulos `mod.simbolo`; clases en Fase 13)
 - Slices `x[a:b]`
 - Desempaquetado `a, b = ...`
 - Comprensiones de listas, diccionarios y conjuntos

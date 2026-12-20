@@ -15,7 +15,9 @@ program        = { statement } EOF ;
 
 statement      = simple_stmt | compound_stmt ;
 
-simple_stmt    = assignment NEWLINE
+simple_stmt    = import_stmt NEWLINE
+               | from_import_stmt NEWLINE
+               | assignment NEWLINE
                | expression_stmt NEWLINE
                | return_stmt NEWLINE
                | pass_stmt NEWLINE
@@ -37,11 +39,18 @@ block          = NEWLINE INDENT { statement } DEDENT ;
 ## 2. Instrucciones simples
 
 ```ebnf
+import_stmt      = "import" dotted_name [ "as" NAME ] ;
+from_import_stmt = "from" dotted_name "import"
+                   ( import_items | "(" import_items [ "," ] ")" ) ;
+import_items     = import_item { "," import_item } ;
+import_item      = NAME [ "as" NAME ] ;
+dotted_name      = NAME { "." NAME } ;
+
 assignment     = NAME ":" type [ "=" expression ]
                | NAME "=" expression
                | postfix "[" expression "]" "=" expression ;
 
-expression_stmt = call ;
+expression_stmt = call_or_method ;
 
 return_stmt    = "return" [ expression ] ;
 pass_stmt      = "pass" ;
@@ -49,12 +58,16 @@ break_stmt     = "break" ;
 continue_stmt  = "continue" ;
 ```
 
+- `import` y `from ... import ...` solo se admiten en el nivel superior del
+  módulo (no dentro de bloques indentados; `from m import *`, importaciones
+  relativas `.m` e `import a, b` producen `E1007`).
 - El destino de una asignación es un nombre simple o una expresión indexada
   `objeto[indice] = valor` (admitida semánticamente sobre `list[T]`). No hay
   asignación a atributos ni a tuplas desempaquetadas; cualquier otro destino
   antes de `=` produce `E1006`.
-- Una llamada es la única expresión permitida como instrucción. Una expresión
-  sin efectos como `1 + 2` no es una instrucción válida.
+- Una llamada directa (`fn(...)`) o calificada (`mod.fn(...)`) es la única
+  expresión permitida como instrucción. Una expresión sin efectos como `1 + 2`
+  no es una instrucción válida.
 - `return`, `break` y `continue` se validan semánticamente según el contexto.
 
 ## 3. Instrucciones compuestas
@@ -112,7 +125,8 @@ additive       = multiplicative { ( "+" | "-" ) multiplicative } ;
 multiplicative = unary { ( "*" | "/" | "//" | "%" ) unary } ;
 unary          = ( "+" | "-" ) unary | postfix ;
 
-postfix        = primary { "[" expression "]" } ;
+postfix        = primary { "[" expression "]"
+                         | "." NAME [ "(" [ arguments ] ")" ] } ;
 
 primary        = INT
                | FLOAT
@@ -145,7 +159,9 @@ Notas:
 - `()` es la tupla vacía.
 - No hay operadores `**`, bit a bit, `is`, `in`, `:=`, `@`, ternario, lambda ni
   comprensiones.
-- No hay acceso a atributos ni slices.
+- El acceso posfijo `.nombre` y `.nombre(args)` resuelve constantes y funciones
+  de módulos importados en la Fase 12 (y métodos/campos de clases a partir de la
+  Fase 13). No hay slices `x[a:b]`.
 - La indexación se aplica a cualquier `primary`, pero el análisis semántico
   limita los tipos indexables a `list[T]` y `tuple[...]`.
 
@@ -341,7 +357,7 @@ a < b < c          # comparación encadenada: E1003
 x = 1; y = 2       # punto y coma: E1001
 def f(x) -> int:   # parámetro sin tipo: E1001/E1005
     return x
-import math        # importación no admitida en 0.1
+from math import * # importación con comodín no admitida: E1007
 ```
 
 ## 8. Relación con la implementación

@@ -13,7 +13,7 @@ Las pruebas implementadas viven en cada crate:
 - `crates/pyzen-ir/src/` y `tests/ir_examples.rs` (bajada a IR, optimizador conservador `OptLevel::None`/`OptLevel::Speed`, formato textual, verificador interno de IR y validación de todos los ejemplos válidos y de runtime).
 - `crates/pyzen-codegen/src/`, `tests/native_execution.rs`, `tests/differential_opt.rs` y `tests/stdlib_execution.rs` (emisión ELF `.o` con Cranelift en `O0` y `O1`, enlazado estático con `libpyzen_runtime.a`, ejecución autónoma en `/tmp` sin Python, equivalencia diferencial `O0` frente a `O1` y validación completa de la biblioteca estándar de Fase 11 y sus diagnósticos `E6001`–`E6007`).
 - `crates/pyzen-runtime/src/` (pruebas unitarias de la arena de handles de 64 bits y formateo canónico de valores).
-- `crates/pyzen-cli/src/` y `tests/cli_end_to_end.rs` (pruebas unitarias del parser CLI / `pyzen.toml` y pruebas de caja negra del ejecutable `pyzen`: ciclo `new` -> `check` -> `test` -> `build` -> `run` -> `clean`, `doctor`, JSON/ANSI y códigos de salida `0`/`1`/`2`).
+- `crates/pyzen-cli/src/`, `tests/cli_end_to_end.rs` y `tests/multimodule_projects.rs` (pruebas unitarias del parser CLI / `pyzen.toml` / `[dependencies]` SemVer y pruebas de caja negra del ejecutable `pyzen`: ciclo `new` -> `check` -> `test` -> `build` -> `run` -> `clean`, proyectos multimódulo en `-O0`/`-O1`, dependencias locales con `pyzen.lock`, caché incremental `build/.pyzen-cache`, atribución de errores al módulo de origen `E2009`–`E2012`/`E6001`, `doctor`, JSON/ANSI y códigos de salida `0`/`1`/`2`).
 
 Este directorio `tests/` de la raíz se reserva para:
 

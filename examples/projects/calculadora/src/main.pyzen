@@ -1,0 +1,7 @@
+import geometria.circulo as circ
+from geometria.circulo import area_aproximada
+
+r: int = 5
+print("Radio: " + str(r))
+print("Escala: " + str(circ.ESCALA_PI))
+print("Area aproximada: " + str(area_aproximada(r)))

@@ -34,7 +34,7 @@ Pyzen explicitly documents itself as a **statically typed subset of Python synta
 
 Pyzen enforces a strict engineering rule ([GOVERNANCE.md](../GOVERNANCE.md)): **no empty crates, no `todo!()` stubs, and no feature claims without end-to-end automated tests.**
 
-### Implemented and Verified Today (Phases 0 through 11 — Optimizing AOT Compiler, `pyzen` CLI & Native Standard Library)
+### Implemented and Verified Today (Phases 0 through 12 — Optimizing AOT Compiler, `pyzen` CLI, Native Standard Library & Multi-Module Projects)
 
 | Crate | Phase | Responsibility | External Dependencies |
 | --- | --- | --- | --- |
@@ -43,15 +43,15 @@ Pyzen enforces a strict engineering rule ([GOVERNANCE.md](../GOVERNANCE.md)): **
 | `pyzen-lexer` | Phase 3 | Full UTF-8 scanner, `INDENT`/`DEDENT` stack, implicit continuation inside `()`/`[]`, `i64`/`f64`/string literal validation | `0` |
 | `pyzen-ast` | Phase 4 | Immutable typed AST nodes carrying exact byte `Span`s and error recovery sentinels | `0` |
 | `pyzen-parser` | Phase 4 | Recursive-descent parser, full operator precedence, indexed mutation `xs[i] = v`, dedicated diagnostics for excluded Python constructs (`E1007`), statement/block error recovery | `0` |
-| `pyzen-sema` | Phase 5 | Static type system, forward function references, safe module-global reads with transitive call-graph definite-assignment verification (`E2003`), bidirectional `[]` inference, conservative return-path analysis (`E2007`) | `0` |
+| `pyzen-sema` | Phases 5 & 12 | Static type system, deterministic multi-module DAG resolver (`import` / `from ... import ...`), cycle detection (`E2010`), `_` private symbol visibility (`E2011`), forward function references, safe module-global reads (`E2003`), bidirectional `[]` inference, conservative return-path analysis (`E2007`) | `0` |
 | `pyzen-ir` | Phases 6 & 9 | Monomorphic basic-block CFG IR, lowering of short-circuit `and`/`or` and `while`/`for` loops, conservative IR optimizer (`OptLevel::None` / `OptLevel::Speed`: trap-aware constant folding, propagation, algebraic identities, local CSE, branch/block simplification, pure DCE), deterministic printer, and IR verifier (`E4001`–`E4003`) | `0` |
 | `pyzen-codegen` | Phases 7–9 | Cranelift (`0.121.2`) native machine-code backend (`#![forbid(unsafe_code)]`) with configurable `O0`/`O1` codegen emitting `.o` object files for the entire Pyzen `0.1` language and linking standalone native executables (`E5001`–`E5003`) | `cranelift-*`, `target-lexicon` |
 | `pyzen-runtime` | Phases 8 & 11 | Static native runtime (`libpyzen_runtime.a`): safe 64-bit handle arena (`E6004` OOM checks), full typed standard library (UTF-8 strings, dynamic lists, tuples, `range`, math, `parse_int`/`parse_float` `E6007`, `assert_true`/`panic` `E6006`, console & file I/O `E6005`), and embedded-source diagnostic rendering (`E6001`–`E6007`) | `0` |
-| `pyzen-cli` | Phase 10 | User-facing `pyzen` terminal CLI (`--version`, `check`, `build`, `run`, `new`, `test`, `clean`, `doctor`), `pyzen.toml` project scaffolding, `-O0`/`-O1`, `--emit-ir`, `--emit-obj`, and text/ANSI/JSON diagnostic output (`0`/`1`/`2` exit codes) | `0` |
+| `pyzen-cli` | Phases 10 & 12 | User-facing `pyzen` terminal CLI (`--version`, `check`, `build`, `run`, `new`, `test`, `clean`, `doctor`), `pyzen.toml` manifest with SemVer-validated local `[dependencies]` (`E2012`), deterministic `pyzen.lock`, `build/.pyzen-cache` incremental builds, `-O0`/`-O1`, `--emit-ir`, `--emit-obj`, and text/ANSI/JSON diagnostic output (`0`/`1`/`2` exit codes) | `0` |
 
 ### Next Phases in Strict Order (Milestone E — Product)
 
-- **Phases 12–18:** Multi-file modules & imports (Phase 12), classes & OOP (Phase 13), fuzzing & stability suite (Phase 14), VS Code / LSP & PyCharm integrations (Phases 15–16), cross-platform packaging & final docs (Phases 17–18).
+- **Phases 13–18:** Classes & OOP (Phase 13), fuzzing & stability suite (Phase 14), VS Code / LSP & PyCharm integrations (Phases 15–16), cross-platform packaging & final docs (Phases 17–18).
 
 ---
 
@@ -104,5 +104,5 @@ Requires Rust (`rustup` reads `rust-toolchain.toml` automatically):
 This single script runs:
 1. `cargo fmt --all -- --check`
 2. `cargo clippy --workspace --all-targets -- -D warnings`
-3. `cargo test --workspace` (unit tests, integration tests, conformance harness across 28 valid programs, 64 negative cases in `examples/invalid/cases.toml`, and full IR lowering + verification)
+3. `cargo test --workspace` (unit tests, integration tests, multi-module & local-dependency end-to-end project tests, conformance harness across 28 valid programs, 65 negative cases in `examples/invalid/cases.toml`, and full IR lowering + verification)
 4. `cargo build --workspace`

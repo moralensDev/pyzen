@@ -1,2 +1,2 @@
 # Esperado: E1007
-import math
+from math import *

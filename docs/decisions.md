@@ -594,3 +594,48 @@ importaciones multimódulo (Fase 12) o métodos de clases (Fase 13).
   programas reales de consola, procesamiento de texto, algoritmos y archivos.
 - En la Fase 12, el sistema de módulos podrá ofrecer además espacios de nombres
   (`math`, `fs`, `str`) apoyándose directamente en estas primitivas verificadas.
+
+---
+
+## ADR-0026 — Grafo DAG multimódulo, visibilidad `_`, dependencias locales y `pyzen.lock` (Fase 12)
+
+**Estado:** aceptada.
+
+**Contexto:** la Fase 12 requiere escalar Pyzen desde programas de un solo
+archivo a proyectos estructurados con múltiples archivos `.pyzen`, subdirectorios,
+dependencias locales reproducibles en `pyzen.toml`, control de versiones SemVer,
+archivo de bloqueo y compilación incremental, manteniendo diagnósticos exactos
+tanto en compilación como en tiempo de ejecución y sin introducir `pyzen-sema`
+como dependencia directa de `pyzen-codegen`.
+
+**Decisión:**
+
+1. **Grafo de importación acíclico (DAG) de nivel superior:** admitir
+   `import a.b [as alias]` y `from a.b import sym [as alias], ...` únicamente en
+   el nivel superior de cada módulo, prohibiendo `from m import *`, importaciones
+   relativas y ciclos (`E2010` con cadena completa del ciclo).
+2. **Visibilidad explícita por prefijo `_` (`E2011`) y aislamiento por paquete:**
+   los símbolos de nivel superior con prefijo `_` son privados a su módulo; las
+   variables globales importadas son de solo lectura fuera de su módulo; no hay
+   reexportación implícita; y los submódulos internos de una dependencia local
+   `dep` reciben el identificador canónico `dep.<submod>` para impedir colisiones
+   con módulos homónimos del proyecto consumidor.
+3. **Bajada unificada en `pyzen-ir` con `SourceFile` compuesto:** reexportar
+   `CheckedModule` desde `pyzen-ir` y bajar el orden topológico de módulos a un
+   único `IrModule` verificado (`mod::sym`) con mangling ASCII libre de
+   colisiones en `pyzen-codegen` (`pyzen_mfn_...`, `pyzen_mglobal_...`) y un
+   `SourceFile` compuesto con desplazamiento de bytes para que las trampas en
+   tiempo de ejecución (`E6001`–`E6007`) señalen la línea exacta del módulo
+   importado.
+4. **Dependencias locales, SemVer, `pyzen.lock` y caché incremental:** validar
+   versiones `MAYOR.MENOR.PARCHE` (`E2012`), generar `pyzen.lock` con sumas
+   `fnv1a64` deterministas y almacenar en `build/.pyzen-cache` la huella digital
+   de todo el grafo transitivo de módulos, manifiestos y nivel de optimización.
+
+**Consecuencias:**
+
+- Los proyectos multimódulo se benefician automáticamente de las optimizaciones
+  de `pyzen-ir` y producen un único binario nativo autónomo con diagnósticos de
+  origen exactos.
+- La sintaxis posfija `.attr` y `.method(...)` queda lista en el AST y el parser
+  para soportar clases, campos y métodos en la Fase 13.

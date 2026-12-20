@@ -1,0 +1,7 @@
+ESCALA_PI: int = 3
+
+def _cuadrado(n: int) -> int:
+    return n * n
+
+def area_aproximada(radio: int) -> int:
+    return ESCALA_PI * _cuadrado(radio)

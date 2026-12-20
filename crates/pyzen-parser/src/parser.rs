@@ -1,8 +1,8 @@
 //! Recursive-descent parser implementation for Pyzen 0.1.
 
 use pyzen_ast::{
-    AssignTarget, BinaryOp, Block, BoolOp, CmpOp, Expr, ExprKind, Ident, IfBranch, Param, Program,
-    Stmt, StmtKind, TypeExpr, TypeExprKind, UnaryOp,
+    AssignTarget, BinaryOp, Block, BoolOp, CmpOp, Expr, ExprKind, Ident, IfBranch, ImportItem,
+    Param, Program, Stmt, StmtKind, TypeExpr, TypeExprKind, UnaryOp,
 };
 use pyzen_diagnostics::{Diagnostic, codes};
 use pyzen_lexer::{Keyword, ReservedKeyword, Token, TokenKind};
@@ -101,6 +101,8 @@ impl<'a> Parser<'a> {
                 self.finish_simple_stmt();
                 Some(Stmt::new(StmtKind::Continue, tok.span))
             }
+            TokenKind::Reserved(ReservedKeyword::Import) => self.parse_import_stmt(),
+            TokenKind::Reserved(ReservedKeyword::From) => self.parse_from_import_stmt(),
             TokenKind::Reserved(kw) => {
                 let tok = self.advance();
                 self.report_unsupported_keyword(kw, tok.span);
@@ -121,6 +123,205 @@ impl<'a> Parser<'a> {
             }
             _ => self.parse_assign_or_expr_stmt(),
         }
+    }
+
+    fn parse_import_stmt(&mut self) -> Option<Stmt> {
+        let import_tok = self.advance(); // `import`
+        if self.block_depth > 0 {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1007_UNSUPPORTED_FEATURE,
+                    "las instrucciones `import` deben declararse en el nivel superior del módulo",
+                )
+                .with_label(
+                    import_tok.span,
+                    "mueve esta importación al inicio del archivo",
+                ),
+            );
+            self.synchronize_line();
+            return None;
+        }
+
+        let module =
+            self.parse_dotted_module_path("se esperaba una ruta de módulo después de `import`")?;
+        let mut last_span = module.last().map_or(import_tok.span, |id| id.span);
+
+        let alias = if self.eat_reserved(ReservedKeyword::As) {
+            let al = self.expect_ident("se esperaba un alias después de `as`")?;
+            last_span = al.span;
+            Some(al)
+        } else {
+            None
+        };
+
+        if self.check_kind(&TokenKind::Comma) {
+            let comma_span = self.current_span();
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1007_UNSUPPORTED_FEATURE,
+                    "múltiples módulos en un mismo `import a, b` no están admitidos; usa una línea por módulo",
+                )
+                .with_label(comma_span, "separa en varias instrucciones `import`"),
+            );
+            self.synchronize_line();
+            return None;
+        }
+
+        self.finish_simple_stmt();
+        Some(Stmt::new(
+            StmtKind::Import { module, alias },
+            import_tok.span.join(last_span),
+        ))
+    }
+
+    fn parse_from_import_stmt(&mut self) -> Option<Stmt> {
+        let from_tok = self.advance(); // `from`
+        if self.block_depth > 0 {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1007_UNSUPPORTED_FEATURE,
+                    "las instrucciones `from ... import ...` deben declararse en el nivel superior del módulo",
+                )
+                .with_label(from_tok.span, "mueve esta importación al inicio del archivo"),
+            );
+            self.synchronize_line();
+            return None;
+        }
+
+        if self.check_kind(&TokenKind::Dot) {
+            let dot_tok = self.advance();
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1007_UNSUPPORTED_FEATURE,
+                    "las importaciones relativas con `.` inicial no están admitidas; usa rutas desde la raíz del proyecto",
+                )
+                .with_label(dot_tok.span, "importación relativa no admitida"),
+            );
+            self.synchronize_line();
+            return None;
+        }
+
+        let Some(module) =
+            self.parse_dotted_module_path("se esperaba una ruta de módulo después de `from`")
+        else {
+            self.synchronize_line();
+            return None;
+        };
+
+        if !self.eat_reserved(ReservedKeyword::Import) {
+            let span = self.current_span();
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1002_EXPECTED_TOKEN,
+                    "se esperaba `import` después de la ruta del módulo en `from ... import ...`",
+                )
+                .with_label(span, "falta `import`"),
+            );
+            self.synchronize_line();
+            return None;
+        }
+
+        if self.check_kind(&TokenKind::Star) {
+            let star_tok = self.advance();
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1007_UNSUPPORTED_FEATURE,
+                    "la importación comodín `from ... import *` no está admitida en Pyzen",
+                )
+                .with_label(
+                    star_tok.span,
+                    "importa explícitamente los nombres necesarios",
+                ),
+            );
+            self.synchronize_line();
+            return None;
+        }
+
+        let parenthesized = self.eat_kind(&TokenKind::LParen);
+        let mut items = Vec::new();
+        let mut last_span = from_tok.span;
+
+        loop {
+            if parenthesized && self.check_kind(&TokenKind::RParen) {
+                break;
+            }
+            let Some(name) = self.expect_ident("se esperaba un nombre de símbolo para importar")
+            else {
+                self.synchronize_line();
+                return None;
+            };
+            let mut item_end = name.span;
+            let alias = if self.eat_reserved(ReservedKeyword::As) {
+                let Some(al) = self.expect_ident("se esperaba un alias después de `as`") else {
+                    self.synchronize_line();
+                    return None;
+                };
+                item_end = al.span;
+                Some(al)
+            } else {
+                None
+            };
+            let item_span = name.span.join(item_end);
+            last_span = item_end;
+            items.push(ImportItem {
+                name,
+                alias,
+                span: item_span,
+            });
+
+            if !self.eat_kind(&TokenKind::Comma) {
+                break;
+            }
+            if !parenthesized && self.at_simple_stmt_end() {
+                break;
+            }
+        }
+
+        if parenthesized {
+            last_span = self.expect_kind(
+                &TokenKind::RParen,
+                "se esperaba `)` al cerrar la lista de importaciones",
+            );
+        }
+
+        if items.is_empty() {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    codes::E1003_INVALID_SYNTAX,
+                    "`from ... import` requiere al menos un símbolo",
+                )
+                .with_label(from_tok.span, "lista de importación vacía"),
+            );
+            self.synchronize_line();
+            return None;
+        }
+
+        self.finish_simple_stmt();
+        Some(Stmt::new(
+            StmtKind::FromImport { module, items },
+            from_tok.span.join(last_span),
+        ))
+    }
+
+    fn parse_dotted_module_path(&mut self, err_msg: &str) -> Option<Vec<Ident>> {
+        let first = match self.expect_ident(err_msg) {
+            Some(id) => id,
+            None => {
+                self.synchronize_line();
+                return None;
+            }
+        };
+        let mut segments = vec![first];
+        while self.eat_kind(&TokenKind::Dot) {
+            let Some(seg) =
+                self.expect_ident("se esperaba un identificador de módulo después de `.`")
+            else {
+                self.synchronize_line();
+                return None;
+            };
+            segments.push(seg);
+        }
+        Some(segments)
     }
 
     fn parse_func_def(&mut self) -> Option<Stmt> {
@@ -464,7 +665,7 @@ impl<'a> Parser<'a> {
         }
 
         match lhs.kind {
-            ExprKind::Call { .. } => {
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
                 let span = lhs.span;
                 self.finish_simple_stmt();
                 Some(Stmt::new(StmtKind::Expr(lhs), span))
@@ -988,23 +1189,43 @@ impl<'a> Parser<'a> {
 
             if self.check_kind(&TokenKind::Dot) {
                 let dot_tok = self.advance();
-                let mut end_span = dot_tok.span;
-                if matches!(self.current_kind(), TokenKind::Name(_)) {
-                    end_span = self.advance().span;
+                let Some(member) =
+                    self.expect_ident("se esperaba un nombre de atributo o función después de `.`")
+                else {
+                    expr = Expr::new(ExprKind::Error, expr.span.join(dot_tok.span));
+                    continue;
+                };
+                if self.eat_kind(&TokenKind::LParen) {
+                    let mut args = Vec::new();
+                    while !self.check_kind(&TokenKind::RParen) && !self.at_eof() {
+                        args.push(self.parse_expression());
+                        if !self.eat_kind(&TokenKind::Comma) {
+                            break;
+                        }
+                    }
+                    let close_span = self.expect_kind(
+                        &TokenKind::RParen,
+                        "se esperaba `)` al cerrar la llamada calificada",
+                    );
+                    let span = expr.span.join(close_span);
+                    expr = Expr::new(
+                        ExprKind::MethodCall {
+                            object: Box::new(expr),
+                            method: member,
+                            args,
+                        },
+                        span,
+                    );
+                } else {
+                    let span = expr.span.join(member.span);
+                    expr = Expr::new(
+                        ExprKind::Attr {
+                            object: Box::new(expr),
+                            attr: member,
+                        },
+                        span,
+                    );
                 }
-                if self.check_kind(&TokenKind::LParen) {
-                    self.advance();
-                    self.skip_until_closing(&TokenKind::RParen);
-                    end_span = self.expect_kind(&TokenKind::RParen, "se esperaba `)`");
-                }
-                self.diagnostics.push(
-                    Diagnostic::error(
-                        codes::E1007_UNSUPPORTED_FEATURE,
-                        "el acceso a atributos y métodos (`.`) no está admitido en Pyzen 0.1",
-                    )
-                    .with_label(dot_tok.span.join(end_span), "construcción no admitida"),
-                );
-                expr = Expr::new(ExprKind::Error, expr.span.join(end_span));
                 continue;
             }
 
@@ -1384,6 +1605,15 @@ impl<'a> Parser<'a> {
 
     fn check_reserved(&self, kw: ReservedKeyword) -> bool {
         matches!(self.current_kind(), TokenKind::Reserved(k) if *k == kw)
+    }
+
+    fn eat_reserved(&mut self, kw: ReservedKeyword) -> bool {
+        if self.check_reserved(kw) {
+            self.advance();
+            true
+        } else {
+            false
+        }
     }
 
     fn at_eof(&self) -> bool {

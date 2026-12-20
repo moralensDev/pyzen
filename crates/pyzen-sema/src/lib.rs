@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 mod checker;
+mod modules;
 mod types;
 
 use pyzen_ast::Program;
@@ -29,7 +30,11 @@ use pyzen_diagnostics::Diagnostic;
 use pyzen_parser::parse;
 use pyzen_source::SourceFile;
 
-pub use types::{Builtin, FuncSig, SemanticModel, Type, VarSymbol};
+pub use modules::{
+    CheckedModule, FileSystemResolver, InMemoryResolver, LocalDependencyRoot, ModuleDiagnostic,
+    ModuleGraphOutput, ModuleResolveError, ModuleResolver, check_module_graph,
+};
+pub use types::{Builtin, FuncSig, QualifiedSymbol, SemanticModel, Type, VarSymbol};
 
 /// Full frontend output produced by lexing, parsing, and type-checking a [`SourceFile`].
 #[derive(Clone, Debug)]
@@ -264,5 +269,84 @@ mod tests {
             codes::E0302_TYPE_MISMATCH_ARGUMENT,
         );
         assert_err_code("x: int = parse_int()\n", codes::E0309_WRONG_ARITY);
+    }
+
+    #[test]
+    fn resolves_multimodule_graph_and_catches_cycles_private_symbols_and_duplicates() {
+        use super::{InMemoryResolver, check_module_graph};
+
+        // 1. Valid multi-module diamond (`main -> a, b` and `a, b -> core`) with same-named functions in `a` and `b`!
+        let mut resolver = InMemoryResolver::new();
+        resolver.insert(
+            "core.constantes",
+            "src/core/constantes.pyzen",
+            "FACTOR: int = 10\n_SECRETO: int = 99\ndef _interno(x: int) -> int:\n    return x\n",
+        );
+        resolver.insert(
+            "mod_a",
+            "src/mod_a.pyzen",
+            "import core.constantes as c\ndef calcular(x: int) -> int:\n    return x * c.FACTOR\n",
+        );
+        resolver.insert(
+            "mod_b",
+            "src/mod_b.pyzen",
+            "from core.constantes import FACTOR\ndef calcular(x: int) -> int:\n    return x + FACTOR\n",
+        );
+
+        let entry = SourceFile::new(
+            "src/main.pyzen",
+            concat!(
+                "import mod_a\n",
+                "import mod_b as b\n",
+                "from core.constantes import FACTOR as F\n",
+                "res: int = mod_a.calcular(3) + b.calcular(4) + F\n",
+                "print(res)\n",
+            ),
+        );
+        let graph = check_module_graph(entry, Some("main"), &mut resolver);
+        assert!(!graph.has_errors(), "{:?}", graph.diagnostics);
+        assert_eq!(graph.modules.len(), 4);
+        assert_eq!(graph.modules[0].id, "core.constantes");
+        assert!(graph.modules[3].is_entry);
+
+        // 2. Circular import (`main -> x -> y -> x`) reports E2010 attributed to `src/y.pyzen`!
+        let mut cyc_res = InMemoryResolver::new();
+        cyc_res.insert("x", "src/x.pyzen", "import y\n");
+        cyc_res.insert("y", "src/y.pyzen", "import x\n");
+        let cyc_out = check_module_graph(
+            SourceFile::new("src/main.pyzen", "import x\n"),
+            Some("main"),
+            &mut cyc_res,
+        );
+        assert!(cyc_out.diagnostics.iter().any(|md| {
+            md.diagnostic.code() == codes::E2010_CIRCULAR_IMPORT
+                && md.source.name() == "src/y.pyzen"
+        }));
+
+        // 3. Private `_` symbol access (`E2011`) and duplicate import name (`E2002`).
+        let bad_entry = SourceFile::new(
+            "src/main.pyzen",
+            concat!(
+                "import core.constantes as c\n",
+                "from core.constantes import _SECRETO\n",
+                "from mod_a import calcular\n",
+                "from mod_b import calcular\n",
+                "x: int = c._interno(1)\n",
+            ),
+        );
+        let bad_out = check_module_graph(bad_entry, Some("main"), &mut resolver);
+        let bad_codes: Vec<_> = bad_out
+            .diagnostics
+            .iter()
+            .map(|md| md.diagnostic.code())
+            .collect();
+        assert_eq!(
+            bad_codes
+                .iter()
+                .filter(|&&c| c == codes::E2011_PRIVATE_SYMBOL)
+                .count(),
+            2
+        );
+        assert!(bad_codes.contains(&codes::E2002_DUPLICATE_DEFINITION));
     }
 }

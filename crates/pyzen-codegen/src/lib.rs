@@ -26,7 +26,10 @@ use std::fs;
 use std::path::Path;
 
 use pyzen_diagnostics::{Diagnostic, codes};
-use pyzen_ir::{IrModule, lower_and_optimize_source, verify_module};
+use pyzen_ir::{
+    CheckedModule, IrModule, lower_and_optimize_checked_modules, lower_and_optimize_source,
+    verify_module,
+};
 use pyzen_source::SourceFile;
 use target_lexicon::Triple;
 
@@ -126,6 +129,49 @@ pub fn compile_source_to_executable_with_opt(
     verify_module(&ir_module)?;
     let isa = translate::build_host_isa(opt_level).map_err(|d| vec![d])?;
     let obj_bytes = translate::emit_object(&ir_module, Some(source), source.name(), isa, true)?;
+    link_executable(&obj_bytes, output_executable, link_options)
+}
+
+/// Compiles a topologically checked multi-module graph into relocatable native object bytes.
+///
+/// # Errors
+///
+/// Returns diagnostics on IR lowering, optimization, verification, or Cranelift emission errors.
+pub fn compile_modules_to_object_with_opt(
+    modules: &[CheckedModule],
+    opt_level: OptLevel,
+) -> Result<Vec<u8>, Vec<Diagnostic>> {
+    let (ir_module, bundle_source) = lower_and_optimize_checked_modules(modules, opt_level)?;
+    compile_ir_to_object_with_opt(
+        &ir_module,
+        Some(&bundle_source),
+        bundle_source.name(),
+        opt_level,
+    )
+}
+
+/// Compiles a topologically checked multi-module graph and links it with `pyzen-runtime`
+/// into a standalone native executable at `output_executable`.
+///
+/// # Errors
+///
+/// Returns structured diagnostics on IR, optimization, codegen, or linking (`E5003`) errors.
+pub fn compile_modules_to_executable_with_opt(
+    modules: &[CheckedModule],
+    output_executable: &Path,
+    opt_level: OptLevel,
+    link_options: &LinkOptions,
+) -> Result<(), Vec<Diagnostic>> {
+    let (ir_module, bundle_source) = lower_and_optimize_checked_modules(modules, opt_level)?;
+    verify_module(&ir_module)?;
+    let isa = translate::build_host_isa(opt_level).map_err(|d| vec![d])?;
+    let obj_bytes = translate::emit_object(
+        &ir_module,
+        Some(&bundle_source),
+        bundle_source.name(),
+        isa,
+        true,
+    )?;
     link_executable(&obj_bytes, output_executable, link_options)
 }
 

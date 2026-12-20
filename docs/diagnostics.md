@@ -96,6 +96,10 @@ obsoleto; no se asigna su código a otro significado.
 | `E2006` | `return` fuera de una función |
 | `E2007` | Ruta sin retorno en función no `None` |
 | `E2008` | Ámbito no válido |
+| `E2009` | Módulo no encontrado |
+| `E2010` | Ciclo de importación entre módulos |
+| `E2011` | Acceso o importación de símbolo privado (`_`) |
+| `E2012` | Dependencia local o versión SemVer no válida en `pyzen.toml` |
 
 ### 3.4. Tipos (`E03xx`)
 

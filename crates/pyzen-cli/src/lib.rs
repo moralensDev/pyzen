@@ -18,18 +18,19 @@ use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use pyzen_codegen::{
-    LinkOptions, OptLevel, compile_ir_to_object_with_opt, compile_source_to_executable_with_opt,
-    resolve_runtime_archive,
+    LinkOptions, OptLevel, compile_ir_to_object_with_opt, compile_modules_to_executable_with_opt,
+    compile_source_to_executable_with_opt, resolve_runtime_archive,
 };
-use pyzen_diagnostics::{Diagnostic, codes, render, render_ansi, render_json_array};
-use pyzen_ir::{format_module, lower_checked, optimize_module};
-use pyzen_sema::check;
+use pyzen_diagnostics::{Diagnostic, codes, render, render_ansi, render_json, render_json_array};
+use pyzen_ir::{format_module, lower_and_optimize_checked_modules};
+use pyzen_sema::{ModuleDiagnostic, check_module_graph};
 use pyzen_source::SourceFile;
 
 use crate::args::{CliAction, ColorChoice, CommonOpts, OutputFormat, parse_args, render_help};
 use crate::project::{
-    BUILD_MARKER_FILENAME, MANIFEST_FILENAME, discover_tests, ensure_marked_build_dir,
-    resolve_target, scaffold_new_project,
+    BUILD_CACHE_FILENAME, BUILD_MARKER_FILENAME, MANIFEST_FILENAME,
+    compute_incremental_fingerprint, create_module_resolver, discover_tests,
+    ensure_marked_build_dir, resolve_target, scaffold_new_project,
 };
 
 /// Exit code `0`: command completed successfully.
@@ -170,44 +171,37 @@ fn cmd_check(
         }
     };
 
-    let checked = check(&source);
-    if checked.has_errors() {
-        emit_cli_diagnostics(
-            &checked.diagnostics,
-            Some(&source),
-            common,
-            stderr_is_tty,
-            stderr,
-        );
+    let mut resolver = create_module_resolver(&resolved, cwd);
+    let graph = check_module_graph(
+        source.clone(),
+        Some(&resolved.entry_module_name),
+        &mut resolver,
+    );
+    if graph.has_errors() {
+        emit_module_diagnostics(&graph.diagnostics, common, stderr_is_tty, stderr);
         return EXIT_ERROR;
     }
 
     let opt_level = common.opt_level.unwrap_or(resolved.default_opt);
-    let mut ir_module = match lower_checked(&checked.program, &checked.model) {
-        Ok(ir) => ir,
-        Err(mut ir_diags) => {
-            let mut all = checked.diagnostics;
-            all.append(&mut ir_diags);
-            emit_cli_diagnostics(&all, Some(&source), common, stderr_is_tty, stderr);
-            return EXIT_ERROR;
-        }
-    };
+    let (ir_module, bundle_src) =
+        match lower_and_optimize_checked_modules(&graph.modules, opt_level) {
+            Ok(pair) => pair,
+            Err(ir_diags) => {
+                let mut all = graph.diagnostics;
+                for d in ir_diags {
+                    all.push(ModuleDiagnostic {
+                        source: source.clone(),
+                        diagnostic: d,
+                    });
+                }
+                emit_module_diagnostics(&all, common, stderr_is_tty, stderr);
+                return EXIT_ERROR;
+            }
+        };
+    let _ = bundle_src;
 
-    if let Err(mut opt_diags) = optimize_module(&mut ir_module, opt_level) {
-        let mut all = checked.diagnostics;
-        all.append(&mut opt_diags);
-        emit_cli_diagnostics(&all, Some(&source), common, stderr_is_tty, stderr);
-        return EXIT_ERROR;
-    }
-
-    if !checked.diagnostics.is_empty() || common.format == OutputFormat::Json {
-        emit_cli_diagnostics(
-            &checked.diagnostics,
-            Some(&source),
-            common,
-            stderr_is_tty,
-            stderr,
-        );
+    if !graph.diagnostics.is_empty() || common.format == OutputFormat::Json {
+        emit_module_diagnostics(&graph.diagnostics, common, stderr_is_tty, stderr);
     }
 
     if emit_ir {
@@ -246,36 +240,18 @@ fn cmd_build(
         }
     };
 
-    let checked = check(&source);
-    if checked.has_errors() {
-        emit_cli_diagnostics(
-            &checked.diagnostics,
-            Some(&source),
-            common,
-            stderr_is_tty,
-            stderr,
-        );
+    let mut resolver = create_module_resolver(&resolved, cwd);
+    let graph = check_module_graph(
+        source.clone(),
+        Some(&resolved.entry_module_name),
+        &mut resolver,
+    );
+    if graph.has_errors() {
+        emit_module_diagnostics(&graph.diagnostics, common, stderr_is_tty, stderr);
         return EXIT_ERROR;
     }
 
     let opt_level = common.opt_level.unwrap_or(resolved.default_opt);
-    let mut ir_module = match lower_checked(&checked.program, &checked.model) {
-        Ok(ir) => ir,
-        Err(mut diags) => {
-            let mut all = checked.diagnostics;
-            all.append(&mut diags);
-            emit_cli_diagnostics(&all, Some(&source), common, stderr_is_tty, stderr);
-            return EXIT_ERROR;
-        }
-    };
-
-    if let Err(mut diags) = optimize_module(&mut ir_module, opt_level) {
-        let mut all = checked.diagnostics;
-        all.append(&mut diags);
-        emit_cli_diagnostics(&all, Some(&source), common, stderr_is_tty, stderr);
-        return EXIT_ERROR;
-    }
-
     let out_path = match determine_build_output_path(cwd, &resolved, output, emit_obj) {
         Ok(p) => p,
         Err(diag) => {
@@ -284,18 +260,59 @@ fn cmd_build(
         }
     };
 
+    let cache_dir = resolved.build_root.join("build");
+    let cache_path = cache_dir.join(BUILD_CACHE_FILENAME);
+    let loaded_files = resolver.loaded_files();
+    let fingerprint =
+        compute_incremental_fingerprint(&resolved, &loaded_files, opt_level, emit_obj, &out_path);
+
+    if !emit_ir
+        && out_path.is_file()
+        && fs::read_to_string(&cache_path)
+            .ok()
+            .is_some_and(|saved| saved.trim() == fingerprint)
+    {
+        if !graph.diagnostics.is_empty() || common.format == OutputFormat::Json {
+            emit_module_diagnostics(&graph.diagnostics, common, stderr_is_tty, stderr);
+        }
+        let shown = out_path.strip_prefix(cwd).unwrap_or(&out_path);
+        let _ = writeln!(stdout, "Compilado (sin cambios): {}", shown.display());
+        return EXIT_OK;
+    }
+
+    let (ir_module, bundle_src) =
+        match lower_and_optimize_checked_modules(&graph.modules, opt_level) {
+            Ok(pair) => pair,
+            Err(diags) => {
+                let mut all = graph.diagnostics;
+                for d in diags {
+                    all.push(ModuleDiagnostic {
+                        source: source.clone(),
+                        diagnostic: d,
+                    });
+                }
+                emit_module_diagnostics(&all, common, stderr_is_tty, stderr);
+                return EXIT_ERROR;
+            }
+        };
+
     if emit_obj {
         let obj_bytes = match compile_ir_to_object_with_opt(
             &ir_module,
-            Some(&source),
-            source.name(),
+            Some(&bundle_src),
+            bundle_src.name(),
             opt_level,
         ) {
             Ok(b) => b,
-            Err(mut diags) => {
-                let mut all = checked.diagnostics;
-                all.append(&mut diags);
-                emit_cli_diagnostics(&all, Some(&source), common, stderr_is_tty, stderr);
+            Err(diags) => {
+                let mut all = graph.diagnostics;
+                for d in diags {
+                    all.push(ModuleDiagnostic {
+                        source: bundle_src.clone(),
+                        diagnostic: d,
+                    });
+                }
+                emit_module_diagnostics(&all, common, stderr_is_tty, stderr);
                 return EXIT_ERROR;
             }
         };
@@ -321,26 +338,29 @@ fn cmd_build(
             emit_cli_diagnostics(&[diag], Some(&source), common, stderr_is_tty, stderr);
             return EXIT_ERROR;
         }
-    } else if let Err(mut diags) = compile_source_to_executable_with_opt(
-        &source,
+    } else if let Err(diags) = compile_modules_to_executable_with_opt(
+        &graph.modules,
         &out_path,
         opt_level,
         &LinkOptions::default(),
     ) {
-        let mut all = checked.diagnostics;
-        all.append(&mut diags);
-        emit_cli_diagnostics(&all, Some(&source), common, stderr_is_tty, stderr);
+        let mut all = graph.diagnostics;
+        for d in diags {
+            all.push(ModuleDiagnostic {
+                source: bundle_src.clone(),
+                diagnostic: d,
+            });
+        }
+        emit_module_diagnostics(&all, common, stderr_is_tty, stderr);
         return EXIT_ERROR;
     }
 
-    if !checked.diagnostics.is_empty() || common.format == OutputFormat::Json {
-        emit_cli_diagnostics(
-            &checked.diagnostics,
-            Some(&source),
-            common,
-            stderr_is_tty,
-            stderr,
-        );
+    if cache_dir.is_dir() {
+        let _ = fs::write(&cache_path, format!("{fingerprint}\n"));
+    }
+
+    if !graph.diagnostics.is_empty() || common.format == OutputFormat::Json {
+        emit_module_diagnostics(&graph.diagnostics, common, stderr_is_tty, stderr);
     }
 
     if emit_ir {
@@ -406,25 +426,18 @@ fn cmd_run(
         }
     };
 
-    let checked = check(&source);
-    if checked.has_errors() {
-        emit_cli_diagnostics(
-            &checked.diagnostics,
-            Some(&source),
-            common,
-            stderr_is_tty,
-            stderr,
-        );
+    let mut resolver = create_module_resolver(&resolved, cwd);
+    let graph = check_module_graph(
+        source.clone(),
+        Some(&resolved.entry_module_name),
+        &mut resolver,
+    );
+    if graph.has_errors() {
+        emit_module_diagnostics(&graph.diagnostics, common, stderr_is_tty, stderr);
         return EXIT_ERROR;
     }
-    if !checked.diagnostics.is_empty() {
-        emit_cli_diagnostics(
-            &checked.diagnostics,
-            Some(&source),
-            common,
-            stderr_is_tty,
-            stderr,
-        );
+    if !graph.diagnostics.is_empty() {
+        emit_module_diagnostics(&graph.diagnostics, common, stderr_is_tty, stderr);
     }
 
     let opt_level = common.opt_level.unwrap_or(resolved.default_opt);
@@ -443,8 +456,8 @@ fn cmd_run(
     }
 
     let exe_path = temp_dir.join(&resolved.binary_name);
-    if let Err(diags) = compile_source_to_executable_with_opt(
-        &source,
+    if let Err(diags) = compile_modules_to_executable_with_opt(
+        &graph.modules,
         &exe_path,
         opt_level,
         &LinkOptions::default(),
@@ -542,6 +555,18 @@ fn cmd_test(
         return EXIT_ERROR;
     }
 
+    let project_ctx = if build_root.join(MANIFEST_FILENAME).is_file() {
+        match resolve_target(&build_root, None) {
+            Ok(res) => Some(res),
+            Err(diag) => {
+                emit_cli_diagnostics(&[diag], None, common, stderr_is_tty, stderr);
+                return EXIT_ERROR;
+            }
+        }
+    } else {
+        None
+    };
+
     let mut passed = 0usize;
     let mut failed = 0usize;
 
@@ -563,9 +588,27 @@ fn cmd_test(
             }
         };
 
+        let mut resolver = if let Some(ref proj) = project_ctx {
+            create_module_resolver(proj, &build_root)
+        } else {
+            let fallback_root = test_path.parent().unwrap_or(&build_root).to_path_buf();
+            pyzen_sema::FileSystemResolver::new(fallback_root, build_root.clone())
+        };
+        let test_stem = test_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("test");
+        let graph = check_module_graph(source.clone(), Some(test_stem), &mut resolver);
+        if graph.has_errors() {
+            let _ = writeln!(stdout, "prueba {label} ... FALLO (compilación)");
+            emit_module_diagnostics(&graph.diagnostics, common, stderr_is_tty, stderr);
+            failed += 1;
+            continue;
+        }
+
         let exe_path = temp_dir.join(project::exe_filename(&format!("test_bin_{idx}")));
-        if let Err(diags) = compile_source_to_executable_with_opt(
-            &source,
+        if let Err(diags) = compile_modules_to_executable_with_opt(
+            &graph.modules,
             &exe_path,
             opt_level,
             &LinkOptions::default(),
@@ -888,6 +931,38 @@ fn emit_cli_diagnostics(
                     render_ansi(diag, src_ref)
                 } else {
                     render(diag, src_ref)
+                };
+                let _ = write!(stderr, "{formatted}");
+            }
+        }
+    }
+}
+
+fn emit_module_diagnostics(
+    diagnostics: &[ModuleDiagnostic],
+    common: &CommonOpts,
+    stderr_is_tty: bool,
+    stderr: &mut dyn Write,
+) {
+    match common.format {
+        OutputFormat::Json => {
+            let items: Vec<String> = diagnostics
+                .iter()
+                .map(|md| render_json(&md.diagnostic, &md.source))
+                .collect();
+            let _ = writeln!(stderr, "[{}]", items.join(","));
+        }
+        OutputFormat::Text => {
+            let use_ansi = match common.color {
+                ColorChoice::Always => true,
+                ColorChoice::Never => false,
+                ColorChoice::Auto => stderr_is_tty && env::var_os("NO_COLOR").is_none(),
+            };
+            for md in diagnostics {
+                let formatted = if use_ansi {
+                    render_ansi(&md.diagnostic, &md.source)
+                } else {
+                    render(&md.diagnostic, &md.source)
                 };
                 let _ = write!(stderr, "{formatted}");
             }

@@ -37,7 +37,7 @@ Las más importantes:
 | Enteros | Precisión arbitraria | `i64` con desbordamiento comprobado |
 | Excepciones | `try`/`except` | No hay excepciones de usuario en 0.1 |
 | Memoria | Recolector de basura | Arena sin liberación hasta el final (0.1) |
-| Módulos | Importaciones | Un solo archivo en 0.1 |
+| Módulos | Importaciones dinámicas | Grafo estático DAG (`import`, `from ... import ...`, `pyzen.toml`) |
 
 La lista completa está en [compatibility.md](compatibility.md).
 
@@ -683,11 +683,17 @@ El modelo completo y las alternativas futuras están en
 
 ## 11. Módulos e importaciones
 
-En 0.1 no hay módulos ni importaciones. Todo programa es un único archivo.
-La sintaxis `import` está reservada y produce un diagnóstico de "no admitido
-todavía" en lugar de interpretarse como otra cosa.
+Implementados en la Fase 12 y especificados en detalle en
+[modules.md](modules.md):
 
-El sistema de módulos se especificará en la Fase 12.
+- `import a.b [as alias]` y `from a.b import simbolo [as alias], ...` en el
+  nivel superior del archivo (sin `from m import *` ni importaciones relativas).
+- Resolución determinista de rutas sobre `<proyecto>/src/` y dependencias
+  locales `[dependencies]` declaradas en `pyzen.toml` con validación SemVer y
+  archivo de bloqueo `pyzen.lock`.
+- Detección estática de módulos inexistentes (`E2009`), ciclos de importación
+  (`E2010`), privacidad por prefijo `_` (`E2011`) y errores de dependencias
+  (`E2012`).
 
 ## 12. Compatibilidad
 

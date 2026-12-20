@@ -64,6 +64,10 @@ path = "import_not_supported.pyzen"
 codes = ["E1007"]
 
 [[case]]
+path = "missing_module.pyzen"
+codes = ["E2009"]
+
+[[case]]
 path = "index_type.pyzen"
 codes = ["E0314"]
 

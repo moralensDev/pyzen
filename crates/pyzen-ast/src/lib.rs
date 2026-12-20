@@ -90,6 +90,17 @@ pub struct Param {
     pub span: Span,
 }
 
+/// A single symbol imported in `from mod import name [as alias]`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportItem {
+    /// Original exported symbol name in the target module.
+    pub name: Ident,
+    /// Optional local alias (`as alias`).
+    pub alias: Option<Ident>,
+    /// Span covering `name` or `name as alias`.
+    pub span: Span,
+}
+
 /// Conditional branch (`if cond: block` or `elif cond: block`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct IfBranch {
@@ -196,6 +207,20 @@ pub enum StmtKind {
         return_type: TypeExpr,
         /// Function body block.
         body: Block,
+    },
+    /// Top-level module import `import a.b [as alias]`.
+    Import {
+        /// Non-empty dotted module path segments (`a`, `b`).
+        module: Vec<Ident>,
+        /// Optional local alias (`as alias`).
+        alias: Option<Ident>,
+    },
+    /// Top-level selective import `from a.b import x [as y], z`.
+    FromImport {
+        /// Non-empty dotted module path segments (`a`, `b`).
+        module: Vec<Ident>,
+        /// Imported symbols and optional aliases.
+        items: Vec<ImportItem>,
     },
 }
 
@@ -378,6 +403,22 @@ pub enum ExprKind {
     Call {
         /// Function identifier.
         callee: Ident,
+        /// Positional arguments.
+        args: Vec<Expr>,
+    },
+    /// Attribute / qualified module member read `object.attr`.
+    Attr {
+        /// Receiver or module expression.
+        object: Box<Expr>,
+        /// Member identifier.
+        attr: Ident,
+    },
+    /// Method or qualified module function call `object.method(arg1, arg2, ...)`.
+    MethodCall {
+        /// Receiver or module expression.
+        object: Box<Expr>,
+        /// Method or function identifier.
+        method: Ident,
         /// Positional arguments.
         args: Vec<Expr>,
     },

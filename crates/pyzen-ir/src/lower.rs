@@ -7,8 +7,8 @@ use pyzen_ast::{
     TypeExpr, TypeExprKind, UnaryOp,
 };
 use pyzen_diagnostics::{Diagnostic, codes};
-use pyzen_sema::{Builtin, SemanticModel, Type};
-use pyzen_source::Span;
+use pyzen_sema::{Builtin, CheckedModule, SemanticModel, Type};
+use pyzen_source::{SourceFile, Span};
 
 use crate::ir::{
     BasicBlock, BlockId, ConstValue, FuncId, GlobalId, GlobalSlot, Inst, InstKind, IrBinOp,
@@ -16,63 +16,148 @@ use crate::ir::{
     TempId, Terminator,
 };
 
+struct LowerUnit<'a> {
+    mod_id: &'a str,
+    program: &'a Program,
+    model: &'a SemanticModel,
+    span_offset: usize,
+}
+
+fn qualify_symbol(mod_id: &str, name: &str) -> String {
+    if mod_id.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{mod_id}::{name}")
+    }
+}
+
 pub(crate) fn lower_program(
     program: &Program,
     model: &SemanticModel,
 ) -> Result<IrModule, Vec<Diagnostic>> {
-    let mut diagnostics = Vec::new();
+    let units = [LowerUnit {
+        mod_id: "",
+        program,
+        model,
+        span_offset: 0,
+    }];
+    lower_units(&units)
+}
 
-    // 1. Allocate module-level global variable slots in deterministic order.
-    let mut globals = Vec::with_capacity(model.module_vars.len());
-    let mut global_map = BTreeMap::new();
-    for (idx, (name, sym)) in model.module_vars.iter().enumerate() {
-        let Some(ir_ty) = convert_sema_type(&sym.ty) else {
-            diagnostics.push(
-                Diagnostic::error(
-                    codes::E4001_INVALID_IR,
-                    format!("no se puede traducir variable global `{name}` con tipo de error"),
-                )
-                .with_label(sym.decl_span, "tipo inválido para generación de IR"),
-            );
-            continue;
-        };
-        let id = GlobalId(u32::try_from(idx).unwrap_or(u32::MAX));
-        global_map.insert(name.clone(), (id, ir_ty.clone()));
-        globals.push(GlobalSlot {
-            id,
-            name: name.clone(),
-            ty: ir_ty,
-        });
+pub(crate) fn lower_checked_modules(
+    modules: &[CheckedModule],
+) -> Result<(IrModule, SourceFile), Vec<Diagnostic>> {
+    if modules.is_empty() {
+        return Err(vec![Diagnostic::error(
+            codes::E4001_INVALID_IR,
+            "grafo de módulos vacío al construir IR",
+        )]);
     }
 
-    // 2. Reserve FuncIds: FuncId(0) is `$module_init`, followed by user functions in AST order.
+    if modules.len() == 1 {
+        let m = &modules[0];
+        let units = [LowerUnit {
+            mod_id: &m.id,
+            program: &m.program,
+            model: &m.model,
+            span_offset: 0,
+        }];
+        let ir = lower_units(&units)?;
+        return Ok((ir, m.source.clone()));
+    }
+
+    let entry_name = modules.iter().rfind(|m| m.is_entry).map_or_else(
+        || modules[0].source.name().to_owned(),
+        |m| m.source.name().to_owned(),
+    );
+
+    let mut bundle_text = String::new();
+    let mut offsets = Vec::with_capacity(modules.len());
+    for m in modules {
+        let header = format!("# === módulo: {} ===\n", m.source.name());
+        bundle_text.push_str(&header);
+        offsets.push(bundle_text.len());
+        bundle_text.push_str(m.source.text());
+        if !bundle_text.ends_with('\n') {
+            bundle_text.push('\n');
+        }
+    }
+
+    let units: Vec<LowerUnit<'_>> = modules
+        .iter()
+        .zip(offsets)
+        .map(|(m, span_offset)| LowerUnit {
+            mod_id: &m.id,
+            program: &m.program,
+            model: &m.model,
+            span_offset,
+        })
+        .collect();
+
+    let ir = lower_units(&units)?;
+    Ok((ir, SourceFile::new(entry_name, bundle_text)))
+}
+
+fn lower_units(units: &[LowerUnit<'_>]) -> Result<IrModule, Vec<Diagnostic>> {
+    let mut diagnostics = Vec::new();
+
+    // 1. Allocate module-level global variable slots in topological module order.
+    let mut globals = Vec::new();
+    let mut global_map = BTreeMap::new();
+    for unit in units {
+        for (name, sym) in &unit.model.module_vars {
+            let qname = qualify_symbol(unit.mod_id, name);
+            let Some(ir_ty) = convert_sema_type(&sym.ty) else {
+                diagnostics.push(
+                    Diagnostic::error(
+                        codes::E4001_INVALID_IR,
+                        format!("no se puede traducir variable global `{qname}` con tipo de error"),
+                    )
+                    .with_label(sym.decl_span, "tipo inválido para generación de IR"),
+                );
+                continue;
+            };
+            let id = GlobalId(u32::try_from(globals.len()).unwrap_or(u32::MAX));
+            global_map.insert(qname.clone(), (id, ir_ty.clone()));
+            globals.push(GlobalSlot {
+                id,
+                name: qname,
+                ty: ir_ty,
+            });
+        }
+    }
+
+    // 2. Reserve FuncIds: FuncId(0) is `$module_init`, followed by functions in topological order.
     let entry_func = FuncId(0);
     let mut func_map = BTreeMap::new();
     let mut next_func_idx = 1u32;
 
-    for stmt in &program.statements {
-        if let StmtKind::FuncDef { name, .. } = &stmt.kind
-            && let Some(sig) = model.functions.get(&name.name)
-        {
-            let Some(ret_ir) = convert_sema_type(&sig.return_type) else {
-                diagnostics.push(
-                    Diagnostic::error(
-                        codes::E4001_INVALID_IR,
-                        format!("tipo de retorno inválido en `{}`", name.name),
-                    )
-                    .with_label(name.span, "no traducible a IR"),
-                );
-                continue;
-            };
-            let mut param_tys = Vec::with_capacity(sig.params.len());
-            for (_, pty) in &sig.params {
-                if let Some(irty) = convert_sema_type(pty) {
-                    param_tys.push(irty);
+    for unit in units {
+        for stmt in &unit.program.statements {
+            if let StmtKind::FuncDef { name, .. } = &stmt.kind
+                && let Some(sig) = unit.model.functions.get(&name.name)
+            {
+                let qname = qualify_symbol(unit.mod_id, &name.name);
+                let Some(ret_ir) = convert_sema_type(&sig.return_type) else {
+                    diagnostics.push(
+                        Diagnostic::error(
+                            codes::E4001_INVALID_IR,
+                            format!("tipo de retorno inválido en `{qname}`"),
+                        )
+                        .with_label(name.span, "no traducible a IR"),
+                    );
+                    continue;
+                };
+                let mut param_tys = Vec::with_capacity(sig.params.len());
+                for (_, pty) in &sig.params {
+                    if let Some(irty) = convert_sema_type(pty) {
+                        param_tys.push(irty);
+                    }
                 }
+                let fid = FuncId(next_func_idx);
+                next_func_idx += 1;
+                func_map.insert(qname, (fid, param_tys, ret_ir));
             }
-            let fid = FuncId(next_func_idx);
-            next_func_idx += 1;
-            func_map.insert(name.name.clone(), (fid, param_tys, ret_ir));
         }
     }
 
@@ -81,92 +166,108 @@ pub(crate) fn lower_program(
     }
 
     let ctx = ModuleLowerCtx {
-        model,
         global_map,
         func_map,
     };
 
     let mut functions = Vec::with_capacity(next_func_idx as usize);
+    let last_unit = &units[units.len() - 1];
 
-    // 3. Lower top-level executable statements into `fn0 @$module_init() -> unit`.
+    // 3. Lower top-level executable statements of every module in topological dependency order
+    //    into `fn0 @$module_init() -> unit`.
     let mut init_builder = FunctionBuilder::new(
         &ctx,
+        last_unit.mod_id,
+        last_unit.model,
+        last_unit.span_offset,
         entry_func,
         "$module_init".to_owned(),
         IrType::Unit,
-        program.span,
+        last_unit.program.span,
         true,
     );
-    for stmt in &program.statements {
-        if matches!(stmt.kind, StmtKind::FuncDef { .. }) {
-            continue;
+    for unit in units {
+        init_builder.set_active_module(unit.mod_id, unit.model, unit.span_offset);
+        for stmt in &unit.program.statements {
+            if matches!(
+                stmt.kind,
+                StmtKind::FuncDef { .. } | StmtKind::Import { .. } | StmtKind::FromImport { .. }
+            ) {
+                continue;
+            }
+            if init_builder.is_terminated() {
+                break;
+            }
+            init_builder.lower_stmt(stmt);
         }
-        if init_builder.is_terminated() {
-            break;
-        }
-        init_builder.lower_stmt(stmt);
     }
+    init_builder.set_active_module(last_unit.mod_id, last_unit.model, last_unit.span_offset);
     if !init_builder.is_terminated() {
-        let unit_tmp = init_builder.emit_const(ConstValue::Unit, program.span);
-        init_builder.terminate(Terminator::Return(unit_tmp), program.span);
+        let unit_tmp = init_builder.emit_const(ConstValue::Unit, last_unit.program.span);
+        init_builder.terminate(Terminator::Return(unit_tmp), last_unit.program.span);
     }
     functions.push(init_builder.finish(&mut diagnostics));
 
-    // 4. Lower every user-defined function in FuncId order.
-    for stmt in &program.statements {
-        if let StmtKind::FuncDef {
-            name, params, body, ..
-        } = &stmt.kind
-        {
-            let Some((fid, _, ret_ty)) = ctx.func_map.get(&name.name).cloned() else {
-                continue;
-            };
-            let mut fn_builder = FunctionBuilder::new(
-                &ctx,
-                fid,
-                name.name.clone(),
-                ret_ty.clone(),
-                stmt.span,
-                false,
-            );
+    // 4. Lower every user-defined function across all modules in FuncId order.
+    for unit in units {
+        for stmt in &unit.program.statements {
+            if let StmtKind::FuncDef {
+                name, params, body, ..
+            } = &stmt.kind
+            {
+                let qname = qualify_symbol(unit.mod_id, &name.name);
+                let Some((fid, _, ret_ty)) = ctx.func_map.get(&qname).cloned() else {
+                    continue;
+                };
+                let mut fn_builder = FunctionBuilder::new(
+                    &ctx,
+                    unit.mod_id,
+                    unit.model,
+                    unit.span_offset,
+                    fid,
+                    qname.clone(),
+                    ret_ty.clone(),
+                    stmt.span,
+                    false,
+                );
 
-            // Register parameters and pre-allocate user locals from SemanticModel.
-            for param in params {
-                if let Some(pty) = resolve_ast_type(&param.ty) {
-                    fn_builder.add_param(&param.name.name, pty);
-                }
-            }
-            if let Some(locals_table) = model.function_locals.get(&name.name) {
-                for (local_name, sym) in locals_table {
-                    if !fn_builder.local_map.contains_key(local_name)
-                        && let Some(lty) = convert_sema_type(&sym.ty)
-                    {
-                        fn_builder.get_or_alloc_user_local(local_name, lty);
+                // Register parameters and pre-allocate user locals from SemanticModel.
+                for param in params {
+                    if let Some(pty) = resolve_ast_type(&param.ty) {
+                        fn_builder.add_param(&param.name.name, pty);
                     }
                 }
-            }
-
-            fn_builder.lower_block(body);
-
-            if !fn_builder.is_terminated() {
-                if ret_ty == IrType::Unit {
-                    let unit_tmp = fn_builder.emit_const(ConstValue::Unit, body.span);
-                    fn_builder.terminate(Terminator::Return(unit_tmp), body.span);
-                } else {
-                    diagnostics.push(
-                        Diagnostic::error(
-                            codes::E4003_MALFORMED_BLOCK,
-                            format!(
-                                "bloque final sin terminador en función no unitaria `{}`",
-                                name.name
-                            ),
-                        )
-                        .with_label(name.span, "ruta sin `ret` al construir IR"),
-                    );
+                if let Some(locals_table) = unit.model.function_locals.get(&name.name) {
+                    for (local_name, sym) in locals_table {
+                        if !fn_builder.local_map.contains_key(local_name)
+                            && let Some(lty) = convert_sema_type(&sym.ty)
+                        {
+                            fn_builder.get_or_alloc_user_local(local_name, lty);
+                        }
+                    }
                 }
-            }
 
-            functions.push(fn_builder.finish(&mut diagnostics));
+                fn_builder.lower_block(body);
+
+                if !fn_builder.is_terminated() {
+                    if ret_ty == IrType::Unit {
+                        let unit_tmp = fn_builder.emit_const(ConstValue::Unit, body.span);
+                        fn_builder.terminate(Terminator::Return(unit_tmp), body.span);
+                    } else {
+                        diagnostics.push(
+                            Diagnostic::error(
+                                codes::E4003_MALFORMED_BLOCK,
+                                format!(
+                                    "bloque final sin terminador en función no unitaria `{qname}`"
+                                ),
+                            )
+                            .with_label(name.span, "ruta sin `ret` al construir IR"),
+                        );
+                    }
+                }
+
+                functions.push(fn_builder.finish(&mut diagnostics));
+            }
         }
     }
 
@@ -224,9 +325,7 @@ fn resolve_ast_type(ty_expr: &TypeExpr) -> Option<IrType> {
     }
 }
 
-struct ModuleLowerCtx<'a> {
-    #[allow(dead_code)]
-    model: &'a SemanticModel,
+struct ModuleLowerCtx {
     global_map: BTreeMap<String, (GlobalId, IrType)>,
     func_map: BTreeMap<String, (FuncId, Vec<IrType>, IrType)>,
 }
@@ -243,7 +342,10 @@ struct LoopTargets {
 }
 
 struct FunctionBuilder<'a> {
-    ctx: &'a ModuleLowerCtx<'a>,
+    ctx: &'a ModuleLowerCtx,
+    active_mod_id: &'a str,
+    active_model: &'a SemanticModel,
+    span_offset: usize,
     id: FuncId,
     name: String,
     return_type: IrType,
@@ -260,8 +362,12 @@ struct FunctionBuilder<'a> {
 }
 
 impl<'a> FunctionBuilder<'a> {
+    #[allow(clippy::too_many_arguments)]
     fn new(
-        ctx: &'a ModuleLowerCtx<'a>,
+        ctx: &'a ModuleLowerCtx,
+        active_mod_id: &'a str,
+        active_model: &'a SemanticModel,
+        span_offset: usize,
         id: FuncId,
         name: String,
         return_type: IrType,
@@ -269,12 +375,16 @@ impl<'a> FunctionBuilder<'a> {
         is_module_init: bool,
     ) -> Self {
         let entry = BlockId(0);
+        let shifted_span = Span::new(span.start() + span_offset, span.end() + span_offset);
         Self {
             ctx,
+            active_mod_id,
+            active_model,
+            span_offset,
             id,
             name,
             return_type,
-            span,
+            span: shifted_span,
             is_module_init,
             params: Vec::new(),
             locals: Vec::new(),
@@ -289,6 +399,19 @@ impl<'a> FunctionBuilder<'a> {
             current_block: entry,
             loop_stack: Vec::new(),
         }
+    }
+
+    fn set_active_module(&mut self, mod_id: &'a str, model: &'a SemanticModel, span_offset: usize) {
+        self.active_mod_id = mod_id;
+        self.active_model = model;
+        self.span_offset = span_offset;
+    }
+
+    const fn shift_span(&self, span: Span) -> Span {
+        Span::new(
+            span.start() + self.span_offset,
+            span.end() + self.span_offset,
+        )
     }
 
     fn add_param(&mut self, name: &str, ty: IrType) -> LocalId {
@@ -350,10 +473,14 @@ impl<'a> FunctionBuilder<'a> {
     }
 
     fn emit(&mut self, kind: InstKind, span: Span) {
+        let shifted = self.shift_span(span);
         if let Some(block) = self.blocks.get_mut(self.current_block.0 as usize)
             && block.terminator.is_none()
         {
-            block.instructions.push(Inst { kind, span });
+            block.instructions.push(Inst {
+                kind,
+                span: shifted,
+            });
         }
     }
 
@@ -364,10 +491,11 @@ impl<'a> FunctionBuilder<'a> {
     }
 
     fn terminate(&mut self, term: Terminator, span: Span) {
+        let shifted = self.shift_span(span);
         if let Some(block) = self.blocks.get_mut(self.current_block.0 as usize)
             && block.terminator.is_none()
         {
-            block.terminator = Some((term, span));
+            block.terminator = Some((term, shifted));
         }
     }
 
@@ -569,7 +697,7 @@ impl<'a> FunctionBuilder<'a> {
                 self.lower_for_loop(target, iter, body, stmt.span);
             }
 
-            StmtKind::FuncDef { .. } => {}
+            StmtKind::FuncDef { .. } | StmtKind::Import { .. } | StmtKind::FromImport { .. } => {}
         }
     }
 
@@ -890,6 +1018,15 @@ impl<'a> FunctionBuilder<'a> {
     }
 
     fn lower_expr(&mut self, expr: &Expr, expected: Option<&IrType>) -> (TempId, IrType) {
+        // Cross-module global variable read (`from m import CONST` or `m.CONST`).
+        if let Some(qsym) = self.active_model.resolved_attrs.get(&expr.span)
+            && let Some((gid, ty)) = self.ctx.global_map.get(&qsym.canonical_ir_name()).cloned()
+        {
+            let dst = self.new_temp(ty.clone());
+            self.emit(InstKind::LoadGlobal { dst, global: gid }, expr.span);
+            return (dst, ty);
+        }
+
         match &expr.kind {
             ExprKind::Int(v) => (self.emit_const(ConstValue::Int(*v), expr.span), IrType::Int),
             ExprKind::Float(v) => (
@@ -904,13 +1041,23 @@ impl<'a> FunctionBuilder<'a> {
                 self.emit_const(ConstValue::Str(s.clone()), expr.span),
                 IrType::Str,
             ),
-            ExprKind::None | ExprKind::Error => {
+            ExprKind::None | ExprKind::Error | ExprKind::Attr { .. } => {
                 (self.emit_const(ConstValue::Unit, expr.span), IrType::Unit)
             }
 
             ExprKind::Paren(inner) => self.lower_expr(inner, expected),
 
             ExprKind::Name(ident) => self.load_named_binding(&ident.name, expr.span),
+
+            ExprKind::MethodCall { args, .. } => {
+                if let Some(qsym) = self.active_model.resolved_calls.get(&expr.span).cloned()
+                    && let Some((fid, param_tys, ret_ty)) =
+                        self.ctx.func_map.get(&qsym.canonical_ir_name()).cloned()
+                {
+                    return self.emit_direct_user_call(fid, &param_tys, ret_ty, args, expr.span);
+                }
+                (self.emit_const(ConstValue::Unit, expr.span), IrType::Unit)
+            }
 
             ExprKind::Unary { op, operand } => {
                 let (src, src_ty) = self.lower_expr(operand, None);
@@ -1170,23 +1317,16 @@ impl<'a> FunctionBuilder<'a> {
     }
 
     fn lower_call(&mut self, callee: &Ident, args: &[Expr], span: Span) -> (TempId, IrType) {
-        if let Some((fid, param_tys, ret_ty)) = self.ctx.func_map.get(&callee.name).cloned() {
-            let mut arg_temps = Vec::with_capacity(args.len());
-            for (idx, arg) in args.iter().enumerate() {
-                let exp = param_tys.get(idx);
-                let (tmp, _) = self.lower_expr(arg, exp);
-                arg_temps.push(tmp);
-            }
-            let dst = self.new_temp(ret_ty.clone());
-            self.emit(
-                InstKind::Call {
-                    dst,
-                    func: fid,
-                    args: arg_temps,
-                },
-                span,
-            );
-            return (dst, ret_ty);
+        if let Some(qsym) = self.active_model.resolved_calls.get(&span).cloned()
+            && let Some((fid, param_tys, ret_ty)) =
+                self.ctx.func_map.get(&qsym.canonical_ir_name()).cloned()
+        {
+            return self.emit_direct_user_call(fid, &param_tys, ret_ty, args, span);
+        }
+
+        let local_fn_key = qualify_symbol(self.active_mod_id, &callee.name);
+        if let Some((fid, param_tys, ret_ty)) = self.ctx.func_map.get(&local_fn_key).cloned() {
+            return self.emit_direct_user_call(fid, &param_tys, ret_ty, args, span);
         }
 
         let Some(builtin) = Builtin::from_name(&callee.name) else {
@@ -1551,6 +1691,32 @@ impl<'a> FunctionBuilder<'a> {
         }
     }
 
+    fn emit_direct_user_call(
+        &mut self,
+        fid: FuncId,
+        param_tys: &[IrType],
+        ret_ty: IrType,
+        args: &[Expr],
+        span: Span,
+    ) -> (TempId, IrType) {
+        let mut arg_temps = Vec::with_capacity(args.len());
+        for (idx, arg) in args.iter().enumerate() {
+            let exp = param_tys.get(idx);
+            let (tmp, _) = self.lower_expr(arg, exp);
+            arg_temps.push(tmp);
+        }
+        let dst = self.new_temp(ret_ty.clone());
+        self.emit(
+            InstKind::Call {
+                dst,
+                func: fid,
+                args: arg_temps,
+            },
+            span,
+        );
+        (dst, ret_ty)
+    }
+
     fn emit_builtin_call(
         &mut self,
         builtin: IrBuiltin,
@@ -1565,7 +1731,8 @@ impl<'a> FunctionBuilder<'a> {
 
     fn lookup_target_type(&self, name: &str) -> Option<IrType> {
         if self.is_module_init {
-            self.ctx.global_map.get(name).map(|(_, ty)| ty.clone())
+            let qname = qualify_symbol(self.active_mod_id, name);
+            self.ctx.global_map.get(&qname).map(|(_, ty)| ty.clone())
         } else {
             self.local_map.get(name).map(|(_, ty)| ty.clone())
         }
@@ -1573,7 +1740,8 @@ impl<'a> FunctionBuilder<'a> {
 
     fn store_named_binding(&mut self, name: &str, ty: IrType, src: TempId, span: Span) {
         if self.is_module_init {
-            if let Some(gid) = self.ctx.global_map.get(name).map(|(gid, _)| *gid) {
+            let qname = qualify_symbol(self.active_mod_id, name);
+            if let Some(gid) = self.ctx.global_map.get(&qname).map(|(gid, _)| *gid) {
                 self.emit(InstKind::StoreGlobal { global: gid, src }, span);
             }
         } else {
@@ -1591,7 +1759,8 @@ impl<'a> FunctionBuilder<'a> {
             return (dst, ty);
         }
 
-        if let Some((gid, ty)) = self.ctx.global_map.get(name).cloned() {
+        let qname = qualify_symbol(self.active_mod_id, name);
+        if let Some((gid, ty)) = self.ctx.global_map.get(&qname).cloned() {
             let dst = self.new_temp(ty.clone());
             self.emit(InstKind::LoadGlobal { dst, global: gid }, span);
             return (dst, ty);

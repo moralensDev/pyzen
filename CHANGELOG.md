@@ -9,6 +9,30 @@ y el proyecto utiliza versionado semántico.
 
 ### Añadido
 
+- Sistema de módulos, paquetes locales y proyectos multimódulo (Fase 12):
+  - Sintaxis de importación de nivel superior `import a.b [as alias]` y
+    `from a.b import simbolo [as alias], ...` (incluidas listas entre
+    paréntesis) junto con referencias calificadas `mod.CONST` y
+    `pkg.mod.funcion(...)` en `pyzen-ast` y `pyzen-parser`, rechazando
+    explícitamente `from m import *`, importaciones relativas e importaciones
+    dentro de bloques (`E1007`).
+  - Resolución determinista de grafos multimódulo (`ModuleResolver`,
+    `FileSystemResolver`, `InMemoryResolver`, `check_module_graph`) en
+    `pyzen-sema` con detección de módulos inexistentes (`E2009`), detección de
+    ciclos de importación con reporte exacto de la cadena (`E2010`), privacidad
+    por prefijo `_` (`E2011`), colisiones de nombres importados (`E2002`) y
+    aislamiento de submódulos internos por dependencia (`dep.submod`).
+  - Bajada unificada en orden topológico (`lower_and_optimize_checked_modules`)
+    en `pyzen-ir`, mangling ASCII libre de colisiones en `pyzen-codegen`
+    (`pyzen_mfn_...`, `pyzen_mglobal_...`) y `SourceFile` compuesto con
+    desplazamiento de `Span`s para que los errores de ejecución (`E6001`–`E6007`)
+    señalen el módulo y la línea exacta de origen.
+  - Soporte de `[dependencies]` locales en `pyzen.toml` con validación SemVer
+    `MAYOR.MENOR.PARCHE` (`E2012`), archivo de bloqueo determinista `pyzen.lock`
+    (`fnv1a64`), caché incremental `build/.pyzen-cache` en `pyzen build`,
+    proyecto de ejemplo `examples/projects/calculadora/`, guía oficial
+    `docs/modules.md` y suite de integración
+    `crates/pyzen-cli/tests/multimodule_projects.rs`.
 - Biblioteca estándar nativa tipada (Fase 11):
   - 31 nuevas funciones tipadas integradas de extremo a extremo en `pyzen-sema`,
     `pyzen-ir` (incluido verificador y plegado constante), `pyzen-codegen` y
@@ -115,6 +139,5 @@ y el proyecto utiliza versionado semántico.
 
 ### Limitaciones conocidas
 
-- Los proyectos compilan actualmente un único archivo de entrada
-  (`src/main.pyzen`); el sistema de importaciones multimódulo (Fase 12) y las
-  clases (Fase 13) son las siguientes entregas en orden estricto.
+- Las clases definidas por el usuario, métodos de instancia y constructores
+  `__init__` (Fase 13) son la siguiente entrega en orden estricto.

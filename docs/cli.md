@@ -1,6 +1,7 @@
 # Guía de la línea de comandos (`pyzen`)
 
-**Estado:** implementada y verificada en `crates/pyzen-cli` (Fase 10).
+**Estado:** implementada y verificada en `crates/pyzen-cli` (Fases 10 y 12:
+proyectos multimódulo, `[dependencies]`, `pyzen.lock` y compilación incremental).
 
 El ejecutable oficial del compilador es `pyzen`. Permite crear proyectos,
 comprobar tipos, inspeccionar la IR, compilar ejecutables nativos autónomos,
@@ -79,7 +80,7 @@ mi_proyecto/
     └── smoke_test.pyzen    # Prueba inicial ejecutable con `pyzen test`
 ```
 
-Formato de `pyzen.toml` (0.1):
+Formato de `pyzen.toml` (ver especificación completa en [modules.md](modules.md)):
 
 ```toml
 [project]
@@ -89,6 +90,11 @@ entry = "src/main.pyzen"
 
 [build]
 optimization = 1
+
+# Opcional: dependencias locales con verificación SemVer (genera pyzen.lock)
+[dependencies]
+# utilidades = "../utilidades"
+# matematicas = { path = "../lib_matematicas", version = "0.1.0" }
 ```
 
 ### 2.4. `pyzen check [archivo_o_directorio]`
@@ -113,8 +119,11 @@ pyzen check main.pyzen --format json
 
 ### 2.5. `pyzen build [archivo_o_directorio]`
 
-Compila un archivo `.pyzen` o proyecto `pyzen.toml` a un ejecutable nativo
-autónomo (o archivo objeto `.o` con `--emit-obj`).
+Compila un archivo `.pyzen` o proyecto `pyzen.toml` (resolviendo todos sus
+módulos importados y dependencias locales) a un ejecutable nativo autónomo (o
+archivo objeto `.o` con `--emit-obj`). Utiliza una caché incremental en
+`build/.pyzen-cache` para omitir la regeneración de código nativo cuando ningún
+módulo del grafo, manifiesto ni bandera de optimización ha cambiado.
 
 ```bash
 # Compila el proyecto actual hacia build/<nombre_proyecto>:

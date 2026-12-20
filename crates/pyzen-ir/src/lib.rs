@@ -40,6 +40,7 @@ pub use ir::{
     TempId, Terminator,
 };
 pub use opt::{OptLevel, OptStats, optimize_module};
+pub use pyzen_sema::CheckedModule;
 pub use verify::verify_module;
 
 /// Runs the full frontend (`pyzen-sema`) on `source`, lowers it to an [`IrModule`],
@@ -85,6 +86,22 @@ pub fn lower_checked(
     let module = lower::lower_program(program, model)?;
     verify_module(&module)?;
     Ok(module)
+}
+
+/// Lowers a topologically ordered slice of [`CheckedModule`]s into a single linked,
+/// verified [`IrModule`], applies `opt_level` optimizations, and returns the
+/// composite runtime [`SourceFile`] for span-accurate runtime diagnostics across modules.
+///
+/// # Errors
+///
+/// Returns IR diagnostics (`E4001`–`E4003`) if lowering, optimization, or verification fails.
+pub fn lower_and_optimize_checked_modules(
+    modules: &[CheckedModule],
+    opt_level: OptLevel,
+) -> Result<(IrModule, SourceFile), Vec<Diagnostic>> {
+    let (mut ir_module, bundle_source) = lower::lower_checked_modules(modules)?;
+    optimize_module(&mut ir_module, opt_level)?;
+    Ok((ir_module, bundle_source))
 }
 
 #[cfg(test)]
