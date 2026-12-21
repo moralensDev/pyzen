@@ -46,8 +46,8 @@ fn lexes_all_valid_examples_without_diagnostics() {
     }
 
     assert!(
-        count >= 30,
-        "expected at least 30 valid examples, got {count}"
+        count >= 29,
+        "expected at least 29 valid examples, got {count}"
     );
 }
 

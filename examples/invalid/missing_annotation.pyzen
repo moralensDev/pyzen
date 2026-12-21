@@ -1,0 +1,6 @@
+# Esperado: E0320
+# Toda variable nueva exige una anotación de tipo explícita.
+x = 1
+x = x + 1
+
+print(x)

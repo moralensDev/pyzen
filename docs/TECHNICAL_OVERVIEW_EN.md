@@ -104,5 +104,5 @@ Requires Rust (`rustup` reads `rust-toolchain.toml` automatically):
 This single script runs:
 1. `cargo fmt --all -- --check`
 2. `cargo clippy --workspace --all-targets -- -D warnings`
-3. `cargo test --workspace` (unit tests, integration tests, multi-module & local-dependency end-to-end project tests, conformance harness across 30 valid programs, 77 negative cases in `examples/invalid/cases.toml`, and full IR lowering + verification)
+3. `cargo test --workspace` (unit tests, integration tests, multi-module & local-dependency end-to-end project tests, conformance harness across 29 valid programs, 78 negative cases in `examples/invalid/cases.toml`, and full IR lowering + verification)
 4. `cargo build --workspace`

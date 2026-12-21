@@ -201,7 +201,7 @@ fn differential_o0_vs_o1_on_all_valid_examples() {
         count += 1;
     }
 
-    assert_eq!(count, 30);
+    assert_eq!(count, 29);
 }
 
 #[test]
@@ -311,12 +311,12 @@ fn differential_o0_vs_o1_preserves_side_effects_unused_traps_and_float_semantics
 }
 
 #[test]
-fn all_64_invalid_compile_error_cases_fail_identically_under_o0_and_o1() {
+fn all_invalid_compile_error_cases_fail_identically_under_o0_and_o1() {
     let invalid_dir = repo_root().join("examples").join("invalid");
     let manifest_text =
         fs::read_to_string(invalid_dir.join("cases.toml")).expect("read invalid/cases.toml");
     let cases = parse_cases_manifest(&manifest_text);
-    assert!(cases.len() >= 64);
+    assert!(cases.len() >= 78);
 
     for case in &cases {
         let path = invalid_dir.join(&case.path);

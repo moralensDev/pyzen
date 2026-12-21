@@ -112,7 +112,7 @@ Responsabilidad:
 - Representación de tipos (`Type`), firmas y builtins (consolida `types` y
   `sema`).
 - Tablas de símbolos, ámbitos de módulo y función, lectura segura de globales.
-- Inferencia local, comprobación de expresiones e instrucciones, asignación
+- Anotaciones de tipo obligatorias, comprobación de expresiones e instrucciones, asignación
   definida y análisis conservador de rutas de retorno.
 
 #### `pyzen-ir`

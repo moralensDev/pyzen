@@ -1140,6 +1140,29 @@ impl<'a> Checker<'a> {
                             AssignContext::AssignOrDecl,
                         );
                     } else {
+                        // Every new variable requires an explicit annotation:
+                        // `nombre: Tipo = valor` (no implicit inference).
+                        let suggested = if val_ty.contains_error() {
+                            "Tipo".to_owned()
+                        } else {
+                            val_ty.display_name()
+                        };
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                codes::E0320_MISSING_TYPE_ANNOTATION,
+                                format!(
+                                    "la variable `{}` necesita una anotación de tipo explícita en su primera asignación",
+                                    name.name
+                                ),
+                            )
+                            .with_label(
+                                name.span,
+                                format!("escribe `{}: {suggested} = ...`", name.name),
+                            )
+                            .with_help(
+                                "Pyzen exige el tipo en toda variable nueva; no hay inferencia implícita",
+                            ),
+                        );
                         self.insert_var_in_current_scope(
                             name.name.clone(),
                             VarSymbol {

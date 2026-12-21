@@ -170,6 +170,12 @@ y el proyecto utiliza versionado semántico.
 
 ### Cambiado
 
+- El tipo es obligatorio en la primera asignación de cada variable
+  (`E0320_MISSING_TYPE_ANNOTATION`): se elimina la inferencia implícita
+  (`x = 1` deja de ser válido; debe escribirse `x: int = 1`). Las
+  reasignaciones conservan el tipo declarado y la variable de un `for` sigue
+  siendo la única que se infiere. Actualizados especificación, gramática,
+  ejemplos, pruebas y diagnósticos.
 - Consolidación arquitectónica del workspace (`pyzen-sema` une `types` y `sema`;
   `unsafe_code = "deny"` a nivel workspace con `#![forbid(unsafe_code)]` en todas
   las crates del frontend).
@@ -178,5 +184,5 @@ y el proyecto utiliza versionado semántico.
 
 ### Limitaciones conocidas
 
-- Las clases definidas por el usuario, métodos de instancia y constructores
-  `__init__` (Fase 13) son la siguiente entrega en orden estricto.
+- No hay herencia ni polimorfismo entre clases, y la extensión de VS Code aún
+  no incluye Language Server Protocol.

@@ -1,5 +1,0 @@
-# Inferencia en la primera asignación.
-x = 1
-x = x + 1
-
-print(x)

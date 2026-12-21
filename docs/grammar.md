@@ -97,6 +97,8 @@ methoddef      = "def" NAME "(" [ method_parameters ] ")" "->" type ":" block ;
 method_parameters = [ "self" [ ":" type ] [ "," ] ] parameters ;
 ```
 
+- `NAME "=" expression` solo es válido si `NAME` ya fue declarado con su tipo;
+  la primera asignación exige `NAME ":" type`.
 - No hay `else` en `while` ni en `for`.
 - No hay valores por defecto, `*args`, `**kwargs`, decoradores ni funciones
   anidadas.

@@ -1,4 +1,4 @@
-//! End-to-end Phase 8 verification: compiles all 30 valid Pyzen examples and
+//! End-to-end Phase 8 verification: compiles all 29 valid Pyzen examples and
 //! all 7 runtime-error examples into standalone native executables linked with
 //! `libpyzen_runtime.a`, then executes them from `/tmp` with an empty
 //! environment (`env_clear()`) to prove zero dependency on Python or on the
@@ -101,7 +101,6 @@ fn compiles_and_executes_all_valid_examples_as_standalone_binaries() {
         ("float_literals.pyzen", "1.5\n0.5\n1000.0\n0.0015\n"),
         ("functions.pyzen", "4\n"),
         ("global_read.pyzen", "resultado\n30\n6\n"),
-        ("inference.pyzen", "2\n"),
         ("integer_literals.pyzen", "255\n493\n10\n1000000\n"),
         ("lists.pyzen", "3\n10\n25\n30\n0\n"),
         ("loops.pyzen", "0\n1\n2\n0\n1\n0\n1\n2\n6\n"),
@@ -159,8 +158,8 @@ fn compiles_and_executes_all_valid_examples_as_standalone_binaries() {
     }
 
     assert_eq!(
-        count, 30,
-        "expected all 30 valid examples to execute natively"
+        count, 29,
+        "expected all 29 valid examples to execute natively"
     );
 }
 

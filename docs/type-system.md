@@ -713,6 +713,7 @@ La forma correcta es `float(x) + y`.
 
 ## 13. Limitaciones de 0.1
 
+- No hay inferencia en la primera asignación: el tipo es obligatorio (`E0320`).
 - No hay inferencia global ni unificación.
 - No hay tipos opcionales.
 - No hay uniones.

@@ -2,10 +2,10 @@
 
 Estos archivos constituyen la suite de conformidad ejecutable de Pyzen 0.1:
 
-- Los **30 ejemplos válidos** son verificados estáticamente, traducidos a IR y
+- Los **29 ejemplos válidos** son verificados estáticamente, traducidos a IR y
   compilados a **ejecutables nativos autónomos** que se ejecutan en pruebas de
   integración comprobando su `stdout` exacto.
-- Los **77 ejemplos inválidos** son rechazados en compilación verificando su
+- Los **78 ejemplos inválidos** son rechazados en compilación verificando su
   código exacto de `invalid/cases.toml`.
 - Los **7 ejemplos de runtime** se compilan a ejecutables nativos y se verifica
   que terminan con código `1` y el diagnóstico `E6001`–`E6003` correspondiente.
@@ -49,7 +49,6 @@ examples/
 | `range_variable.pyzen` | Tipo `range` |
 | `tuple_iteration.pyzen` | Iteración de tupla homogénea |
 | `empty_tuple.pyzen` | Tupla vacía |
-| `inference.pyzen` | Inferencia en la primera asignación |
 | `multiline_literals.pyzen` | Continuación implícita en corchetes |
 | `classes.pyzen` | Clases, campos tipados, `__init__`, métodos y mutación |
 | `classes_composition.pyzen` | Composición de objetos, listas de objetos y clase vacía |
@@ -78,7 +77,7 @@ futuro harness deberá comprobar:
   `E2008`, `E2011`, `E2013`.
 - Tipos: `E0301`, `E0302`, `E0303`, `E0304`, `E0305`, `E0306`, `E0307`,
   `E0308`, `E0309`, `E0311`, `E0312`, `E0313`, `E0314`, `E0315`, `E0317`,
-  `E0318`, `E0319`.
+  `E0318`, `E0319`, `E0320`.
 
 ## Ejemplos de runtime
 

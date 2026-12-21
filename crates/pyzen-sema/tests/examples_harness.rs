@@ -102,7 +102,7 @@ fn all_valid_examples_pass_full_frontend_with_zero_diagnostics() {
         checked += 1;
     }
 
-    assert_eq!(checked, 30, "expected all 30 valid examples to be checked");
+    assert_eq!(checked, 29, "expected all 29 valid examples to be checked");
 }
 
 #[test]
@@ -112,8 +112,8 @@ fn all_invalid_examples_fail_with_exact_expected_diagnostic_codes() {
         fs::read_to_string(invalid_dir.join("cases.toml")).expect("read invalid/cases.toml");
     let cases = parse_cases_manifest(&manifest_text);
     assert!(
-        cases.len() >= 64,
-        "expected at least 64 invalid cases, found {}",
+        cases.len() >= 78,
+        "expected at least 78 invalid cases, found {}",
         cases.len()
     );
 

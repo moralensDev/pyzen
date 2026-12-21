@@ -2,7 +2,7 @@
 //!
 //! Consolidates the type representation ([`Type`]), function signatures
 //! ([`FuncSig`]), scope resolution, safe global variable reads, local type
-//! inference, definite-assignment analysis, and return-path verification.
+//! explicit type annotations, definite-assignment analysis, and return-path verification.
 //!
 //! # Example
 //!
@@ -108,8 +108,9 @@ mod tests {
     }
 
     #[test]
-    fn infers_local_and_module_types_and_preserves_fixed_types() {
-        let out = assert_ok("x = 42\ny = [1, 2]\nz = (True, \"ok\")\n");
+    fn requires_explicit_annotations_and_preserves_fixed_types() {
+        let out =
+            assert_ok("x: int = 42\ny: list[int] = [1, 2]\nz: tuple[bool, str] = (True, \"ok\")\n");
         assert_eq!(out.model.module_vars["x"].ty, Type::Int);
         assert_eq!(
             out.model.module_vars["y"].ty,
@@ -118,6 +119,17 @@ mod tests {
         assert_eq!(
             out.model.module_vars["z"].ty,
             Type::Tuple(vec![Type::Bool, Type::Str])
+        );
+
+        // Reassignment keeps the declared type.
+        assert_ok("x: int = 1\nx = x + 1\n");
+
+        // New variables require an explicit annotation.
+        assert_err_code("x = 42\n", codes::E0320_MISSING_TYPE_ANNOTATION);
+        // And the declared type cannot change.
+        assert_err_code(
+            "x: int = 1\nx = \"no\"\n",
+            codes::E0301_TYPE_MISMATCH_ASSIGNMENT,
         );
     }
 

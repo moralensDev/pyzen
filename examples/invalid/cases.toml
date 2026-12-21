@@ -311,3 +311,7 @@ codes = ["E2011"]
 [[case]]
 path = "class_init_returns_value.pyzen"
 codes = ["E0303"]
+
+[[case]]
+path = "missing_annotation.pyzen"
+codes = ["E0320"]

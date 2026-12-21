@@ -328,8 +328,8 @@ x: int = 1
 y: int
 y = 2
 
-# Primera asignación sin anotación: el tipo se infiere.
-z = 3
+# La primera asignación exige anotación: no hay inferencia implícita.
+z: int = 3
 
 # Asignación posterior: el tipo debe coincidir exactamente.
 z = 4
@@ -343,14 +343,17 @@ Reglas:
 
 - `x: T = expr` declara `x` con tipo `T` y comprueba `expr : T`.
 - `x: T` declara `x` sin inicializar.
-- La primera asignación `x = expr` en un ámbito, si `x` no está declarada en ese
-  ámbito, declara `x` con el tipo inferido de `expr`.
+- La primera asignación `x = expr` sin anotación previa es un error
+  (`E0320`): toda variable nueva se declara con `x: T = expr`. No hay
+  inferencia implícita.
 - Las asignaciones posteriores exigen que el tipo de `expr` sea exactamente el
   tipo de `x`.
+- La única variable que se infiere es la de un bucle `for variable in ...`,
+  porque la sintaxis no admite anotación en el encabezado del bucle.
 - No se puede redeclarar una variable en el mismo ámbito (`E2002`).
-- El destino de una asignación es un nombre simple o una expresión indexada
-  `objeto[indice] = expr` sobre `list[T]`. No hay asignación a atributos ni a
-  tuplas desempaquetadas en 0.1 (`E1006`).
+- El destino de una asignación es un nombre simple, una expresión indexada
+  `objeto[indice] = expr` sobre `list[T]` o un campo `objeto.campo = expr`.
+  No hay asignación desempaquetada a tuplas en 0.1 (`E1006`).
 - Los parámetros son variables locales y pueden reasignarse, pero su tipo no
   cambia.
 

@@ -124,6 +124,7 @@ obsoleto; no se asigna su código a otro significado.
 | `E0317` | Comparación no admitida para el tipo |
 | `E0318` | Miembro (campo o método) desconocido |
 | `E0319` | `self` ausente o con tipo incorrecto en un método |
+| `E0320` | Falta la anotación de tipo en la primera asignación |
 
 ### 3.5. IR (`E4xxx`)
 
