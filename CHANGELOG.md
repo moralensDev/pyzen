@@ -9,6 +9,15 @@ y el proyecto utiliza versionado semántico.
 
 ### Añadido
 
+- Integración con PyCharm (Fase 16):
+  - Bundle TextMate para PyCharm 2026.2 reutilizando la gramática de la
+    extensión de VS Code (formato de bundle compatible, verificado contra los
+    bundles propios del IDE).
+  - `editors/pycharm-pyzen/install.sh` con registro seguro en
+    `options/textmate.xml` (copia `.bak`), `--dry-run`, `--no-register` y
+    `--uninstall`; instrucciones de External Tools para
+    `check`/`build`/`run` y diagnósticos navegables.
+  - Prueba del instalador sobre un directorio de configuración temporal.
 - Integración con VS Code (Fase 15):
   - Extensión en `editors/vscode-pyzen/`: gramática TextMate para `.pyzen`,
     configuración del lenguaje, diagnósticos desde `pyzen check --format json`

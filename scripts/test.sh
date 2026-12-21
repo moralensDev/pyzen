@@ -17,3 +17,6 @@ cargo test --workspace
 if command -v node >/dev/null 2>&1; then
     (cd editors/vscode-pyzen && node --test test/)
 fi
+
+# Integración de PyCharm (instalador probado en un directorio temporal).
+editors/pycharm-pyzen/test/install_test.sh

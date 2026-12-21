@@ -1,6 +1,6 @@
 # Roadmap de Pyzen
 
-**Última actualización:** duodécima entrega — Fases 0 a 13 completadas (compilador AOT optimizador, CLI `pyzen`, biblioteca estándar nativa, sistema de módulos y clases).
+**Última actualización:** decimotercera entrega — Fases 0 a 13 completadas (compilador AOT optimizador, CLI `pyzen`, biblioteca estándar nativa, sistema de módulos y clases).
 
 ## 1. Estado de las fases
 
@@ -22,7 +22,7 @@
 | 13 | Clases y POO | Completada (`pyzen-sema`, `pyzen-ir`, `pyzen-codegen` y `pyzen-runtime`) | 12 |
 | 14 | Pruebas completas y estabilidad | Completada (fuzzing determinista, diferencial con CPython y benchmarks) | 1-13 |
 | 15 | Integración con VS Code | Completada (`editors/vscode-pyzen`; LSP pendiente) | 10, 14 |
-| 16 | Integración con PyCharm | Pendiente | 15 |
+| 16 | Integración con PyCharm | Parcial (bundle TextMate instalado; verificación visual pendiente) | 15 |
 | 17 | Instalación y distribución | Pendiente | 8, 10, 15 |
 | 18 | Documentación final | Pendiente | 1-17 |
 
@@ -98,7 +98,8 @@ Entregado:
 
 ## 5. Próximos pasos (en orden estricto, sin saltar fases)
 
-1. Integración con PyCharm (**Fase 16**).
+1. Verificar la integración con PyCharm en la GUI y completar lo que falte
+   (**Fase 16**).
 2. Empaquetado/distribución (**Fase 17**) y documentación final (**Fase 18**).
 
 No se debe empezar el backend antes de que la verificación de tipos y la IR sean

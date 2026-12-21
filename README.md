@@ -14,8 +14,8 @@ Rust y el backend previsto utiliza Cranelift.
 > compilar ejecutables nativos autónomos con `pyzen` sin depender de Python.
 > La suite incluye fuzzing determinista, prueba diferencial contra CPython y
 > benchmarks reproducibles (Fase 14). Siguientes fases del roadmap: integración
-> con PyCharm (Fase 16), distribución (Fase 17) y documentación final
-> (Fase 18).
+> con PyCharm (Fase 16, pendiente de verificación visual), distribución
+> (Fase 17) y documentación final (Fase 18).
 
 ## Qué contiene el repositorio
 
@@ -118,6 +118,7 @@ crates/pyzen-codegen/      Backend Cranelift y enlazador de ejecutables
 crates/pyzen-runtime/      Runtime nativo estático y arena de memoria
 crates/pyzen-cli/          Interfaz de línea de comandos `pyzen` y gestor de proyectos
 editors/vscode-pyzen/      Extensión de VS Code (sintaxis, diagnósticos, comandos)
+editors/pycharm-pyzen/     Bundle TextMate e instalador para PyCharm
 examples/                  Suite de conformidad del lenguaje (valid/invalid/runtime)
 tests/                     Estrategia de pruebas y futuros fixtures nativos
 scripts/                   Build y comprobaciones reproducibles
@@ -153,6 +154,8 @@ scripts/                   Build y comprobaciones reproducibles
 - [Revisión de la Fase 14 (Pruebas completas y estabilidad)](docs/phase-14-review.md)
 - [Revisión de la Fase 15 (Integración con VS Code)](docs/phase-15-review.md)
 - [Extensión de VS Code](editors/vscode-pyzen/README.md)
+- [Integración con PyCharm](editors/pycharm-pyzen/README.md)
+- [Revisión de la Fase 16 (Integración con PyCharm)](docs/phase-16-review.md)
 - [Technical Overview (English)](docs/TECHNICAL_OVERVIEW_EN.md)
 - [Estrategia Open Source y difusión técnica](docs/OPEN_SOURCE_STRATEGY_AND_OUTREACH.md)
 

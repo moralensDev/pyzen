@@ -1,7 +1,9 @@
 # Soporte de editores
 
 **Estado:** extensión de VS Code implementada en `editors/vscode-pyzen/`
-(Fase 15); LSP y PyCharm pendientes.  
+(Fase 15) e integración de PyCharm mediante bundle TextMate en
+`editors/pycharm-pyzen/` (Fase 16, verificación visual pendiente); LSP
+pendiente.  
 **Prioridad:** VS Code antes que PyCharm.
 
 ## 1. Objetivo
@@ -70,28 +72,42 @@ estable. Cuando exista un servidor de lenguaje, la extensión podrá usar LSP.
 
 ### 4.1. Investigación previa
 
-Antes de prometer soporte hay que investigar:
+Investigación realizada (Fase 16) sobre **PyCharm Community 2026.2.3**
+(build `262.10968.92`, snap):
 
-- Mecanismos de extensión de la versión objetivo de PyCharm.
-- Soporte de tipos de archivo personalizados.
-- Integración de resaltado.
-- Ejecución de herramientas externas.
-- Diagnósticos y navegación.
-- Requisitos de plugins y compatibilidad de versiones.
+- Mecanismo elegido: el plugin **TextMate** incluido en el IDE. Consume
+  bundles con el mismo formato que una extensión de VS Code (`package.json`
+  con `contributes.languages/grammars` y `syntaxes/*.tmLanguage.json`), como
+  demuestran los bundles propios del IDE (`go`, `bazel`, ...). Su lector
+  `JsonOrXmlOrYamlPlistReader` acepta JSON.
+- Tipos de archivo: se registran desde `contributes.languages[].extensions`
+  (`.pyzen`).
+- Configuración de bundles: `options/textmate.xml`
+  (`TextMateUserBundlesSettings`, mapa ruta → `{name, enabled}`).
+- Ejecución de herramientas externas: `Settings > Tools > External Tools`.
+- Diagnósticos: la salida `archivo:línea:columna` de `pyzen` es navegable en la
+  consola de ejecución.
+- No hay LSP en PyCharm Community para este caso, así que no se promete.
 
-### 4.2. Primera versión
+### 4.2. Primera versión (implementada, pendiente de verificación visual)
 
-- Reconocimiento de `.pyzen`.
-- Resaltado de sintaxis.
-- Ejecución de `pyzen build` y `pyzen run`.
-- Diagnósticos.
-- Configuración de la ruta del compilador.
+- [x] Reconocimiento de `.pyzen` (bundle TextMate).
+- [x] Resaltado de sintaxis.
+- [x] Ejecución de `pyzen check`, `pyzen build` y `pyzen run` (External Tools).
+- [x] Diagnósticos navegables en consola.
+- [x] Configuración de la ruta del compilador (PATH o ruta absoluta en la
+  External Tool).
+- Instalador `editors/pycharm-pyzen/install.sh` con copia de seguridad de la
+  configuración y desinstalación.
 
 ### 4.3. Criterios de aceptación
 
-- La integración funciona en una versión identificada de PyCharm.
-- La instalación está documentada.
-- No se promete una integración completa sin pruebas.
+- [x] La versión objetivo está identificada (PyCharm Community 2026.2.3).
+- [x] La instalación está documentada (`editors/pycharm-pyzen/README.md`).
+- [ ] Verificación visual dentro de la GUI de PyCharm (no posible en este
+  entorno sin interfaz; pendiente de que el usuario la abra).
+- No se promete una integración completa sin pruebas: no hay LSP,
+  autocompletado ni integración con la vista Problems.
 
 ## 5. Interfaz con el compilador
 
