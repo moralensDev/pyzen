@@ -15,6 +15,9 @@ test('package.json declares the Pyzen language, grammar, commands and settings',
   const pkg = readJson('package.json');
   assert.equal(pkg.engines.vscode.startsWith('^'), true);
   assert.equal(pkg.main, './src/extension.js');
+  // VS Code >= 1.74 generates activation events from contributions; declaring
+  // them manually triggers a warning.
+  assert.equal(pkg.activationEvents, undefined);
 
   const [language] = pkg.contributes.languages;
   assert.equal(language.id, 'pyzen');

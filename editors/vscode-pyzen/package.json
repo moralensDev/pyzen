@@ -21,9 +21,6 @@
     "compiler"
   ],
   "main": "./src/extension.js",
-  "activationEvents": [
-    "onLanguage:pyzen"
-  ],
   "contributes": {
     "languages": [
       {
