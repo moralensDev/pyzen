@@ -58,6 +58,13 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
 source "$HOME/.cargo/env"
 ```
 
+> **Si `cargo build` se queja de una versión antigua de `rustc`** (por ejemplo
+> 1.75.0 instalada por el sistema): comprueba `which -a rustc`. `~/.cargo/bin`
+> debe aparecer antes que `/usr/bin`. Añade al inicio de tu shell:
+> `export PATH="$HOME/.cargo/bin:$PATH"`. El proyecto fija la toolchain en
+> `rust-toolchain.toml`, pero un `rustc` del sistema puede tener prioridad por
+> el orden de `PATH`.
+
 ## Compilar y probar
 
 ```bash
