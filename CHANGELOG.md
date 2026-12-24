@@ -7,7 +7,29 @@ y el proyecto utiliza versionado semántico.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-24
+
 ### Añadido
+
+- Instalación y distribución verificada para Linux `x86-64` (Fase 17 — **Hito E completado**):
+  - Descubrimiento autónomo de `libpyzen_runtime.a` en `<prefijo>/lib/pyzen/`
+    con resolución de enlaces simbólicos en `pyzen-codegen`, aislando el
+    fallback de desarrollo al árbol del repositorio.
+  - Empaquetador reproducible `scripts/package-release.sh` que genera
+    `pyzen-v0.1.0-x86_64-unknown-linux-gnu.tar.gz`, su suma externa `.sha256` y
+    el manifiesto interno `MANIFEST.sha256` con compilador, runtime, biblioteca
+    estándar, extensión de VS Code, integración de PyCharm, ejemplos, guía de
+    instalación y notas de versión.
+  - Instalador/actualizador `scripts/install-dist.sh` (con verificación SHA-256
+    obligatoria, `--verify`, `--prefix`, `--install-vscode`, `--dry-run` y
+    `pyzen doctor`) y desinstalador seguro `scripts/uninstall-dist.sh`.
+  - Suite extremo a extremo `scripts/test-dist.sh` en entorno limpio fuera del
+    repositorio, integrada en CI (`.github/workflows/ci.yml`), más workflow de
+    publicación `.github/workflows/release.yml`, `docs/installation.md`,
+    `docs/release-notes-v0.1.0.md` y `docs/phase-17-review.md`.
+- Guía dedicada de clases `docs/classes.md`, enrutamiento multimódulo por
+  archivo en la extensión de VS Code y autodetección de versión en el instalador
+  de PyCharm.
 
 - Integración con PyCharm (Fase 16):
   - Bundle TextMate para PyCharm 2026.2 reutilizando la gramática de la

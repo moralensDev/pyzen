@@ -145,35 +145,31 @@ pub fn resolve_runtime_archive(options: &LinkOptions) -> Result<PathBuf, Diagnos
         "libpyzen_runtime.a"
     };
 
-    // Search relative to the currently running executable (`/proc/self/exe`),
-    // which works regardless of the user's current working directory!
-    if let Ok(exe_path) = env::current_exe() {
-        let mut dir_opt = exe_path.parent();
-        for _ in 0..4 {
-            if let Some(dir) = dir_opt {
-                for candidate in [
-                    dir.join(archive_name),
-                    dir.join("lib").join(archive_name),
-                    dir.join("deps").join(archive_name),
-                ] {
-                    if candidate.is_file() {
-                        return Ok(candidate);
-                    }
-                }
-                dir_opt = dir.parent();
-            }
-        }
+    // Search relative to the currently running executable (resolving symlinks so
+    // `~/.local/bin/pyzen -> /opt/pyzen/bin/pyzen` finds `/opt/pyzen/lib/pyzen/`),
+    // independent of the user's current working directory.
+    let exe_opt = env::current_exe()
+        .ok()
+        .map(|p| fs::canonicalize(&p).unwrap_or(p));
+    if let Some(ref exe_path) = exe_opt
+        && let Some(found) = find_runtime_near_executable(exe_path, archive_name)
+    {
+        return Ok(found);
     }
 
-    // Development fallback: build `pyzen-runtime` staticlib inside the workspace if Cargo
-    // ran a single-crate test target (`cargo test -p pyzen-codegen`) before building the workspace.
+    // Development-only fallback: when running a single-crate Cargo test binary inside
+    // the repository checkout (`target/debug/deps/...`) before `pyzen-runtime` was built.
+    // Never triggered for installed binaries outside the workspace checkout.
     let workspace_manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .and_then(Path::parent)
         .map(|root| root.join("Cargo.toml"));
 
-    if let Some(manifest) = workspace_manifest
+    if env::var_os("PYZEN_DISABLE_CARGO_FALLBACK").is_none()
+        && let Some(manifest) = workspace_manifest
         && manifest.is_file()
+        && let Some(root) = manifest.parent()
+        && exe_opt.as_ref().is_some_and(|exe| exe.starts_with(root))
     {
         let cargo_bin = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
         let status = Command::new(cargo_bin)
@@ -185,9 +181,7 @@ pub fn resolve_runtime_archive(options: &LinkOptions) -> Result<PathBuf, Diagnos
             .arg("--lib")
             .status();
 
-        if status.is_ok_and(|s| s.success())
-            && let Some(root) = manifest.parent()
-        {
+        if status.is_ok_and(|s| s.success()) {
             for profile in ["debug", "release"] {
                 let built = root.join("target").join(profile).join(archive_name);
                 if built.is_file() {
@@ -202,6 +196,57 @@ pub fn resolve_runtime_archive(options: &LinkOptions) -> Result<PathBuf, Diagnos
         format!("no se encontró `{archive_name}` para enlazar el ejecutable de Pyzen"),
     )
     .with_help(
-        "compila el workspace con `cargo build --workspace` o configura `PYZEN_RUNTIME_LIB`",
+        "verifica que el runtime esté instalado en `<prefijo>/lib/pyzen/`, reinstala Pyzen o define `PYZEN_RUNTIME_LIB`",
     ))
+}
+
+fn find_runtime_near_executable(exe_path: &Path, archive_name: &str) -> Option<PathBuf> {
+    let mut dir_opt = exe_path.parent();
+    for _ in 0..4 {
+        let dir = dir_opt?;
+        for candidate in [
+            dir.join(archive_name),
+            dir.join("lib").join("pyzen").join(archive_name),
+            dir.join("lib").join(archive_name),
+            dir.join("deps").join(archive_name),
+        ] {
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        dir_opt = dir.parent();
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::find_runtime_near_executable;
+    use std::env;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn discovers_runtime_in_fhs_prefix_lib_pyzen_layout() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let prefix =
+            env::temp_dir().join(format!("pyzen_linker_fhs_{}_{stamp}", std::process::id()));
+        let bin_dir = prefix.join("bin");
+        let lib_dir = prefix.join("lib").join("pyzen");
+        fs::create_dir_all(&bin_dir).expect("create bin dir");
+        fs::create_dir_all(&lib_dir).expect("create lib/pyzen dir");
+
+        let fake_exe = bin_dir.join("pyzen");
+        let fake_rt = lib_dir.join("libpyzen_runtime.a");
+        fs::write(&fake_exe, b"").expect("write fake exe");
+        fs::write(&fake_rt, b"!<arch>\n").expect("write fake archive");
+
+        let found = find_runtime_near_executable(&fake_exe, "libpyzen_runtime.a");
+        assert_eq!(found.as_deref(), Some(fake_rt.as_path()));
+
+        let _ = fs::remove_dir_all(&prefix);
+    }
 }

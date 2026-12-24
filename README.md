@@ -6,16 +6,15 @@ Pyzen es un lenguaje de programación con sintaxis de Python, tipado estático
 obligatorio y compilación a ejecutables nativos. El compilador se implementa en
 Rust y el backend previsto utiliza Cranelift.
 
-> **Estado actual: Fases 0 a 15 completadas — Compilador AOT optimizador, CLI `pyzen`, Biblioteca Estándar, Sistema de Módulos, Clases, Estabilidad y Extensión de VS Code.**
-> Ya puedes crear proyectos multimódulo (`import` / `from ... import ...`),
-> declarar dependencias locales en `pyzen.toml` con bloqueo `pyzen.lock` y
-> compilación incremental, usar las 39 funciones tipadas de la biblioteca
-> estándar, definir clases con campos tipados, métodos y `self` (Fase 13) y
-> compilar ejecutables nativos autónomos con `pyzen` sin depender de Python.
-> La suite incluye fuzzing determinista, prueba diferencial contra CPython y
-> benchmarks reproducibles (Fase 14). Siguientes fases del roadmap: integración
-> con PyCharm (Fase 16, pendiente de verificación visual), distribución
-> (Fase 17) y documentación final (Fase 18).
+> **Estado actual: Fases 0 a 17 completadas (Hito E alcanzado) — Compilador AOT optimizador, CLI `pyzen`, Biblioteca Estándar, Módulos, Clases, Estabilidad, Editores y Distribución empaquetada para Linux x86-64.**
+> Ya puedes instalar Pyzen en otro equipo Linux `x86-64` desde el paquete
+> verificable `.tar.gz` (`./scripts/package-release.sh` + `./install.sh`), crear
+> proyectos multimódulo (`import` / `from ... import ...`), declarar
+> dependencias locales en `pyzen.toml` con bloqueo `pyzen.lock` y compilación
+> incremental, usar las 39 funciones tipadas de la biblioteca estándar, definir
+> clases con campos tipados, métodos y `self` (Fase 13) y compilar ejecutables
+> nativos autónomos con `pyzen` sin depender de Python ni de Rust. Siguiente y
+> última fase del roadmap: documentación final (Fase 18).
 
 ## Qué contiene el repositorio
 
@@ -128,8 +127,11 @@ scripts/                   Build y comprobaciones reproducibles
 ## Documentación
 
 - [Especificación del lenguaje](docs/language-spec.md)
+- [Guía de instalación, actualización y distribución](docs/installation.md)
+- [Notas de versión v0.1.0](docs/release-notes-v0.1.0.md)
 - [Guía de la CLI `pyzen`](docs/cli.md)
 - [Módulos y proyectos (`pyzen.toml` / `pyzen.lock`)](docs/modules.md)
+- [Clases y objetos](docs/classes.md)
 - [Biblioteca estándar](docs/stdlib.md)
 - [Gramática formal](docs/grammar.md)
 - [Sistema de tipos](docs/type-system.md)
@@ -156,6 +158,7 @@ scripts/                   Build y comprobaciones reproducibles
 - [Extensión de VS Code](editors/vscode-pyzen/README.md)
 - [Integración con PyCharm](editors/pycharm-pyzen/README.md)
 - [Revisión de la Fase 16 (Integración con PyCharm)](docs/phase-16-review.md)
+- [Revisión de la Fase 17 (Instalación y distribución — Hito E)](docs/phase-17-review.md)
 - [Technical Overview (English)](docs/TECHNICAL_OVERVIEW_EN.md)
 - [Estrategia Open Source y difusión técnica](docs/OPEN_SOURCE_STRATEGY_AND_OUTREACH.md)
 

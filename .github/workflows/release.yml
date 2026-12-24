@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+permissions:
+  contents: write
+
+jobs:
+  package-linux-x86_64:
+    name: Empaquetar y verificar Linux x86-64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Leer versión de rust-toolchain.toml
+        id: toolchain_file
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+          echo "channel=${channel}" >> "${GITHUB_OUTPUT}"
+
+      - name: Instalar toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.toolchain_file.outputs.channel }}
+          components: rustfmt, clippy
+
+      - name: Caché de Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Suite completa de calidad
+        run: ./scripts/test.sh
+
+      - name: Generar distribución release y sumas SHA-256
+        run: ./scripts/package-release.sh --out-dir dist --target x86_64-unknown-linux-gnu
+
+      - name: Verificar instalación aislada fuera del repositorio
+        run: ./scripts/test-dist.sh
+
+      - name: Subir artefactos verificados de workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: pyzen-linux-x86_64
+          path: |
+            dist/*.tar.gz
+            dist/*.tar.gz.sha256
+
+      - name: Publicar GitHub Release al etiquetar versión
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          notes_file="docs/release-notes-v${version}.md"
+          if [[ ! -f "${notes_file}" ]]; then
+            notes_file="CHANGELOG.md"
+          fi
+          gh release create "${tag}" \
+            dist/*.tar.gz \
+            dist/*.tar.gz.sha256 \
+            --title "Pyzen ${tag}" \
+            --notes-file "${notes_file}"

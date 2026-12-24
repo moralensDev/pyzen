@@ -1,6 +1,6 @@
 # Roadmap de Pyzen
 
-**Última actualización:** decimotercera entrega — Fases 0 a 13 completadas (compilador AOT optimizador, CLI `pyzen`, biblioteca estándar nativa, sistema de módulos y clases).
+**Última actualización:** decimoséptima entrega — Fases 0 a 17 completadas (**Hito E — Producto** alcanzado en Linux `x86-64`).
 
 ## 1. Estado de las fases
 
@@ -23,7 +23,7 @@
 | 14 | Pruebas completas y estabilidad | Completada (fuzzing determinista, diferencial con CPython y benchmarks) | 1-13 |
 | 15 | Integración con VS Code | Completada (`editors/vscode-pyzen`; LSP pendiente) | 10, 14 |
 | 16 | Integración con PyCharm | Parcial (bundle TextMate instalado; verificación visual pendiente) | 15 |
-| 17 | Instalación y distribución | Pendiente | 8, 10, 15 |
+| 17 | Instalación y distribución | Completada en Linux `x86-64` (`.tar.gz`, `SHA-256`, instalador/actualizador, `test-dist.sh` y `release.yml`) | 8, 10, 15 |
 | 18 | Documentación final | Pendiente | 1-17 |
 
 Una fase solo se marca como completada cuando cumple todos sus criterios de
@@ -98,9 +98,8 @@ Entregado:
 
 ## 5. Próximos pasos (en orden estricto, sin saltar fases)
 
-1. Verificar la integración con PyCharm en la GUI y completar lo que falte
-   (**Fase 16**).
-2. Empaquetado/distribución (**Fase 17**) y documentación final (**Fase 18**).
+1. Completar los 9 documentos obligatorios de usuario y contribución (**Fase 18 — Documentación final**).
+2. Verificación visual pendiente en la GUI de PyCharm (Fase 16) y runners nativos propios antes de habilitar distribuciones para Windows `x86-64` y macOS `ARM64`.
 
 No se debe empezar el backend antes de que la verificación de tipos y la IR sean
 válidas.

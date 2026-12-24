@@ -50,3 +50,6 @@ jobs:
 
       - name: Pruebas del instalador de PyCharm
         run: ./editors/pycharm-pyzen/test/install_test.sh
+
+      - name: Pruebas de empaquetado e instalación aislada (Fase 17)
+        run: ./scripts/test-dist.sh
