@@ -1,12 +1,12 @@
 # Especificación del lenguaje Pyzen
 
-**Versión de la especificación:** 0.1  
-**Estado:** especificada; implementación en curso  
+**Versión de la especificación:** 0.1.0  
+**Estado:** implementada y verificada de extremo a extremo en Linux `x86-64`  
 **Extensión de archivos:** `.pyzen`  
-**Plataforma objetivo inicial:** Linux x86-64
+**Plataforma objetivo verificada:** Linux x86-64
 
-> Esta especificación describe el lenguaje que se va a implementar. No implica
-> que todas las construcciones estén ya disponibles. El estado real de cada una
+> Para una introducción guiada paso a paso orientada a usuarios, consulta el
+> [Manual del lenguaje](language-manual.md). El estado detallado frente a Python
 > se mantiene en [compatibility.md](compatibility.md).
 
 ## 1. Objetivo y principios
@@ -385,9 +385,9 @@ print(x)  # E2003: x no está definidamente asignada
 
 - Las variables se pueden reasignar, pero no cambiar de tipo.
 - Las cadenas son inmutables.
-- Las listas son mutables por índice con longitud fija en 0.1 (`xs[i] = valor`):
-  se pueden leer, indexar, medir y actualizar por índice, pero no redimensionar
-  (`append`, `pop`) hasta introducir métodos.
+- Las listas son mutables por índice (`xs[i] = valor`) y redimensionables
+  dinámicamente mediante las funciones tipadas `list_push(xs, valor)` y
+  `list_pop(xs)` de la biblioteca estándar ([stdlib.md](stdlib.md)).
 - Las tuplas son inmutables.
 - `range` es inmutable y opaco.
 
@@ -699,9 +699,9 @@ No hay excepciones de usuario en 0.1. Los siguientes casos terminan el proceso:
 | `E6002` | Desbordamiento de entero `i64` |
 | `E6003` | Índice de lista fuera de rango o negativo |
 | `E6004` | Fallo de asignación de memoria |
-| `E6005` | Error de entrada/salida al leer stdin |
+| `E6005` | Error de entrada/salida al leer `stdin` o al leer/escribir archivos |
 | `E6006` | Fallo de aserción (`assert_true`) o aborto explícito (`panic`) |
-| `E6007` | Error de lectura o escritura de archivos |
+| `E6007` | Argumento con valor o dominio inválido (`parse_int`, `parse_float`, `ord`, `chr`, `sqrt`, `str_split`, `clamp_*`) |
 
 El formato previsto es:
 

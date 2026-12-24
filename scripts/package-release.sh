@@ -112,6 +112,7 @@ stage_dir="${stage_parent}/${pkg_name}"
 mkdir -p \
     "${stage_dir}/bin" \
     "${stage_dir}/lib/pyzen" \
+    "${stage_dir}/share/pyzen/docs" \
     "${stage_dir}/share/pyzen/examples/valid" \
     "${stage_dir}/share/pyzen/examples/projects" \
     "${stage_dir}/share/pyzen/editors/vscode-pyzen/src" \
@@ -142,7 +143,30 @@ cp "${repo_root}"/examples/valid/*.pyzen "${stage_dir}/share/pyzen/examples/vali
 cp -R "${repo_root}/examples/projects/calculadora" "${stage_dir}/share/pyzen/examples/projects/calculadora"
 rm -rf "${stage_dir}/share/pyzen/examples/projects/calculadora/build"
 
-# 5. Metadatos, documentación de instalación, notas de versión y scripts.
+# 5. Manuales oficiales de usuario y referencia (Fase 18) + metadatos y scripts.
+for doc_file in \
+    INDEX.md \
+    language-manual.md \
+    language-spec.md \
+    compiler-architecture.md \
+    installation.md \
+    projects-guide.md \
+    cli.md \
+    stdlib.md \
+    vscode-guide.md \
+    contributing-guide.md \
+    compatibility.md \
+    classes.md \
+    modules.md \
+    diagnostics.md \
+    grammar.md \
+    type-system.md \
+    memory-model.md \
+    runtime.md \
+    release-notes-v${version}.md; do
+    cp "${repo_root}/docs/${doc_file}" "${stage_dir}/share/pyzen/docs/${doc_file}"
+done
+
 printf '%s\n' "${version}" > "${stage_dir}/share/pyzen/VERSION"
 cp "${repo_root}/LICENSE" "${stage_dir}/LICENSE"
 cp "${repo_root}/LICENSE" "${stage_dir}/share/pyzen/LICENSE"

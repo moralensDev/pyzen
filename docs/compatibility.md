@@ -1,9 +1,10 @@
-# Compatibilidad con Python
+# Guía de compatibilidad con Python
 
-**Estado:** todas las construcciones especificadas de Pyzen 0.1, su biblioteca
-estándar nativa y el sistema de módulos y proyectos (Fases 3 a 12) están
-**implementadas de extremo a extremo** y probadas compilando y ejecutando
-binarios nativos autónomos en Linux `x86-64`.
+**Estado:** todas las construcciones especificadas de Pyzen 0.1.0 —incluidas la
+biblioteca estándar nativa, el sistema de módulos y proyectos y las clases sin
+herencia (Fases 0 a 18)— están **implementadas de extremo a extremo** y
+verificadas compilando y ejecutando binarios nativos autónomos en Linux
+`x86-64`.
 
 ## 1. Objetivo de compatibilidad
 
@@ -28,9 +29,10 @@ Pyzen es un lenguaje nuevo, no un modo de Python.
 | **Excluido** | No se admite en 0.1 |
 | **Diferente** | Se admite con semántica distinta de Python |
 
-En esta entrega (Fase 8), **el 100 % de las construcciones especificadas de
-Pyzen 0.1 están implementadas y verificadas en ejecución nativa autónoma**
-(`crates/pyzen-codegen/tests/native_execution.rs`).
+En Pyzen 0.1.0, **el 100 % de las construcciones especificadas están
+implementadas y verificadas en ejecución nativa autónoma**
+(`crates/pyzen-codegen/tests/native_execution.rs` y
+`crates/pyzen-codegen/tests/differential_python.rs`).
 
 ## 3. Construcciones admitidas
 
@@ -41,9 +43,9 @@ Pyzen 0.1 están implementadas y verificadas en ejecución nativa autónoma**
 | Booleanos `True`/`False` | Especificado | Sí (Ejecutable nativo) |
 | Cadenas de una línea | Especificado | Sí (Ejecutable nativo) |
 | `None` | Especificado | Sí (Ejecutable nativo) |
-| Variables con anotación | Especificado | Sí (Ejecutable nativo) |
-| Variables con tipo inferido en la primera asignación | Especificado | Sí (Ejecutable nativo) |
-| Asignación y reasignación con tipo fijo | Especificado | Sí (Ejecutable nativo) |
+| Variables con anotación explícita (`x: T = expr`) | Implementado | Sí (Obligatoria en la primera asignación, `E0320`) |
+| Variables sin anotación en la primera asignación (`x = expr`) | Excluido | No (Rechazado con `E0320`; solo se deduce en `for v in ...` y `[]` contextual) |
+| Asignación y reasignación posterior con tipo fijo | Implementado | Sí (Ejecutable nativo) |
 | Operadores `+ - * / // %` | Especificado | Sí (Ejecutable nativo) |
 | Comparaciones `== != < <= > >=` | Especificado | Sí (Ejecutable nativo) |
 | Operadores `and`, `or`, `not` | Especificado | Sí (Ejecutable nativo) |
@@ -70,7 +72,7 @@ Pyzen 0.1 están implementadas y verificadas en ejecución nativa autónoma**
 
 | Tema | Python | Pyzen 0.1 | Motivo |
 | --- | --- | --- | --- |
-| Anotaciones | Opcionales | Obligatorias en funciones | Tipado estático |
+| Anotaciones | Opcionales | Obligatorias en parámetros, retornos, campos y primera asignación de variables (`E0320`) | Tipado estático explícito sin ambigüedad |
 | Verificación | Dinámica | Estática | Seguridad antes de generar código |
 | `bool` | Subtipo de `int` | Tipo distinto | Evitar ambigüedad |
 | Condiciones | Verdad implícita | Solo `bool` | Reglas explícitas |
@@ -146,8 +148,10 @@ La Fase 11 incorpora una biblioteca estándar tipada nativa documentada en
 `floor`, `ceil`, `round`, `clamp_*`, `assert_true`, `panic`, `read_file`,
 `write_file`, `append_file`, `file_exists`). Todavía no existen en 0.1:
 
-- Módulos importables de Python (`import math`, `os`, `sys`, `datetime`, `json`,
-  `re` — el sistema de módulos propios llega en la Fase 12).
+- Módulos de la biblioteca estándar de CPython (`import math`, `os`, `sys`,
+  `datetime`, `json`, `re` — Pyzen resuelve módulos propios `.pyzen` y
+  dependencias declaradas en `pyzen.toml`, véase [modules.md](modules.md), pero
+  no paquetes de Python).
 - Funciones de orden superior o iteradores perezosos (`sorted`, `enumerate`,
   `zip`, `map`, `filter`).
 - `Exception` ni jerarquía de excepciones capturables (`try`/`except`).
@@ -157,7 +161,8 @@ La Fase 11 incorpora una biblioteca estándar tipada nativa documentada en
 
 ## 6. Diferencias de ejecución
 
-- El programa es un único archivo.
+- Un programa puede ser un archivo `.pyzen` suelto o un proyecto multimódulo con
+  `pyzen.toml`, compilado siempre a un único binario nativo autónomo.
 - No se ejecuta con el intérprete de Python.
 - No hay REPL.
 - No hay argumentos de línea de comandos en 0.1.
@@ -171,13 +176,15 @@ La Fase 11 incorpora una biblioteca estándar tipada nativa documentada en
 - La impresión de `bool` usa `True`/`False`.
 - `None` no se imprime con `print` en 0.1.
 
-## 7. Pruebas diferenciales
+## 7. Pruebas diferenciales contra CPython
 
-Cuando exista un subconjunto ejecutable, se podrán comparar programas Pyzen y
-Python equivalentes bajo las mismas entradas. Las diferencias intencionales de
-esta lista deberán documentarse en el propio test.
+La suite `crates/pyzen-codegen/tests/differential_python.rs` ejecuta todos los
+ejemplos válidos con semántica compartida (29 programas; `empty_tuple.pyzen` se
+excluye de forma documentada porque la anotación `tuple[]` es exclusiva de
+Pyzen) tanto con el binario nativo generado por `pyzen` como con `python3`,
+exigiendo coincidencia exacta de `stdout` y código de salida.
 
-No se usará una diferencia no documentada para justificar un fallo.
+No se usa ninguna diferencia no documentada para justificar un fallo.
 
 ## 8. Actualización de este documento
 

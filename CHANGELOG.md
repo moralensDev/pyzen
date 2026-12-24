@@ -11,6 +11,18 @@ y el proyecto utiliza versionado semántico.
 
 ### Añadido
 
+- Documentación final completa de usuario y mantenimiento (Fase 18 — **Plan Maestro v0.1.0 completado**):
+  - Los 9 documentos obligatorios completados, auditados frente al código real y
+    enlazados desde `docs/INDEX.md`: Manual del lenguaje
+    (`docs/language-manual.md` + `docs/language-spec.md`), Manual del compilador
+    (`docs/compiler-architecture.md`), Guía de instalación
+    (`docs/installation.md`), Guía de proyectos (`docs/projects-guide.md`),
+    Referencia de la CLI (`docs/cli.md`), Referencia de la biblioteca estándar
+    (`docs/stdlib.md`), Guía de VS Code (`docs/vscode-guide.md`), Guía de
+    contribución (`docs/contributing-guide.md` + `CONTRIBUTING.md`) y Guía de
+    compatibilidad (`docs/compatibility.md`), más `docs/phase-18-review.md`.
+  - Inclusión de los manuales oficiales dentro de `share/pyzen/docs/` en el
+    paquete de distribución `.tar.gz` con verificación `SHA-256`.
 - Instalación y distribución verificada para Linux `x86-64` (Fase 17 — **Hito E completado**):
   - Descubrimiento autónomo de `libpyzen_runtime.a` en `<prefijo>/lib/pyzen/`
     con resolución de enlaces simbólicos en `pyzen-codegen`, aislando el

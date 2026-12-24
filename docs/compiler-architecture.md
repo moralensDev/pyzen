@@ -1,9 +1,11 @@
-# Arquitectura del compilador Pyzen
+# Manual y arquitectura del compilador Pyzen
 
-**Estado:** pipeline completo de compilación nativa, optimización conservadora
-(`O0`/`O1`) y CLI `pyzen` implementado de extremo a extremo (`pyzen-source`,
-`pyzen-diagnostics`, `pyzen-lexer`, `pyzen-ast`, `pyzen-parser`, `pyzen-sema`,
-`pyzen-ir`, `pyzen-codegen`, `pyzen-runtime`, `pyzen-cli`).
+**Estado:** pipeline completo de compilación nativa AOT, optimización
+conservadora (`O0`/`O1`), sistema de módulos, clases, CLI `pyzen` y distribución
+verificada implementado de extremo a extremo en las 10 crates del workspace
+(`pyzen-source`, `pyzen-diagnostics`, `pyzen-lexer`, `pyzen-ast`,
+`pyzen-parser`, `pyzen-sema`, `pyzen-ir`, `pyzen-codegen`, `pyzen-runtime`,
+`pyzen-cli`).
 
 ## 1. Visión general
 
@@ -36,8 +38,9 @@ ejecutable nativo
 ```
 
 `pyzen-diagnostics` es transversal: todos los componentes producen
-diagnósticos con el mismo modelo. `pyzen-cli` expondrá la interfaz de línea de
-comandos y gestión de proyectos.
+diagnósticos con el mismo modelo (texto plano, ANSI y JSON RFC 8259).
+`pyzen-cli` orquesta la interfaz de línea de comandos, la resolución de
+proyectos `pyzen.toml`, el bloqueo `pyzen.lock` y la caché incremental.
 
 ## 2. Principios arquitectónicos
 
@@ -48,10 +51,10 @@ comandos y gestión de proyectos.
 5. **Errores estructurados:** nada de pánicos para entradas no confiables.
 6. **Dependencias mínimas:** las crates fundacionales no usan dependencias
    externas.
-7. **Sin `unsafe` en el frontend:** el workspace aplica `unsafe_code = "deny"`
-   y todas las crates del frontend declaran `#![forbid(unsafe_code)]`, dejando
-   bloques `unsafe` justificados únicamente para la futura frontera con el
-   runtime nativo y Cranelift.
+7. **Sin `unsafe` en el compilador ni la CLI:** el workspace aplica
+   `unsafe_code = "deny"` y las nueve crates del compilador y la CLI declaran
+   `#![forbid(unsafe_code)]`, aislando `unsafe` exclusivamente a la frontera FFI
+   `extern "C"` de `crates/pyzen-runtime/src/lib.rs`.
 8. **Evolución incremental:** no se implementan fases futuras de forma ficticia.
 
 ## 3. Crates
@@ -75,9 +78,9 @@ No conoce tokens, AST ni diagnósticos.
 Responsabilidad:
 
 - Modelo de diagnóstico (`Diagnostic`, `Severity`, `Label`).
-- Catálogo de códigos estables.
-- Renderizado en terminal a partir de `SourceFile`.
-- Base para una futura salida estructurada para editores.
+- Catálogo de códigos estables (`E0xxx`–`E7xxx`, `W2xxx`).
+- Renderizado en terminal plano y ANSI a partir de `SourceFile`, más
+  serialización JSON RFC 8259 sin dependencias para editores e IDEs.
 
 No conoce el lexer ni el parser. Cualquier fase puede construir diagnósticos.
 
@@ -102,18 +105,28 @@ Responsabilidad:
 Responsabilidad:
 
 - Descenso recursivo y precedencia de operadores según `docs/grammar.md`.
-- Asignación simple, declaraciones tipadas y asignación indexada `xs[i] = e`.
+- Declaraciones de clases (`class`), funciones (`def`), importaciones de nivel
+  superior (`import` / `from ... import`), asignación tipada obligatoria,
+  mutación indexada `xs[i] = e` y mutación de campos `obj.campo = e`.
+- Límites defensivos de profundidad sintáctica (64 niveles) y de nodos por
+  expresión compuesta (512) para impedir desbordamientos de pila (`E1007`).
 - Recuperación de errores por instrucción para reportar múltiples diagnósticos.
 
 #### `pyzen-sema`
 
 Responsabilidad:
 
-- Representación de tipos (`Type`), firmas y builtins (consolida `types` y
-  `sema`).
-- Tablas de símbolos, ámbitos de módulo y función, lectura segura de globales.
-- Anotaciones de tipo obligatorias, comprobación de expresiones e instrucciones, asignación
-  definida y análisis conservador de rutas de retorno.
+- Representación de tipos (`Type`, incluido `Type::Class`), firmas y las 39
+  funciones tipadas de la biblioteca estándar.
+- Resolución determinista de grafos multimódulo acíclicos (`ModuleResolver`,
+  `FileSystemResolver`, `InMemoryResolver`, `E2009`, `E2010`) y privacidad por
+  prefijo `_` (`E2011`).
+- Registro de clases en tres pasadas (nombres, esquema de campos/métodos y
+  cuerpos), comprobando `self` (`E0319`) e inicialización definida completa de
+  campos en todas las rutas de `__init__` (`E2013`).
+- Anotaciones explícitas obligatorias en la primera asignación (`E0320`),
+  lectura segura de globales, asignación definida (`E2003`/`E2004`) y análisis
+  de rutas de retorno (`E0304`).
 
 #### `pyzen-ir`
 
@@ -142,10 +155,13 @@ Responsabilidad:
 
 - Arena de proceso segura basada en handles de 64 bits con detección de OOM
   (`E6004`).
-- Operaciones nativas de `str`, `list[T]`, `tuple[...]`, `range`, `print` e
-  `input` (`E6005`).
-- Renderizado de diagnósticos de ejecución `E6001`–`E6005` mediante
-  `pyzen-diagnostics` y salida limpia del proceso.
+- Operaciones nativas de `str`, `list[T]`, `tuple[...]`, `range`, objetos de
+  clase (`pyzen_rt_object_new/get/set`) y las 39 funciones de la biblioteca
+  estándar (`stdlib.rs`: consola, conversiones, cadenas UTF-8, listas,
+  matemáticas, `assert_true`/`panic` `E6006`, validaciones `E6007` y archivos
+  `E6005`).
+- Renderizado de diagnósticos de ejecución `E6001`–`E6007` con ubicación exacta
+  mediante `pyzen-diagnostics` y salida limpia del proceso.
 
 #### `pyzen-cli`
 
@@ -154,16 +170,22 @@ Responsabilidad:
 - Binario de usuario `pyzen` (`--version`, `check`, `build`, `run`, `new`,
   `test`, `clean`, `doctor`) sin dependencias externas y con
   `#![forbid(unsafe_code)]`.
-- Resolución de archivos sueltos y proyectos iniciales `pyzen.toml`, control de
-  niveles `-O0`/`-O1`, inspección de IR (`--emit-ir`) y salida de diagnósticos
-  en texto, ANSI o JSON RFC 8259 (`0` éxito, `1` error, `2` error de uso).
+- Gestión de archivos sueltos y proyectos `pyzen.toml`, dependencias locales
+  `[dependencies]` con SemVer (`E2012`), bloqueo `pyzen.lock`, caché incremental
+  `build/.pyzen-cache`, niveles `-O0`/`-O1`, inspección `--emit-ir` /
+  `--emit-obj` y diagnósticos en texto, ANSI o JSON RFC 8259 (`0`/`1`/`2`).
 
-### 3.2. Fases posteriores sobre las crates existentes
+### 3.2. Ecosistema fuera del workspace de Cargo
 
-Las Fases 11 a 13 añadieron biblioteca estándar, módulos múltiples y clases
-(esquema de campos, métodos, `self`, objetos en la arena). Las Fases 14 a 18
-completarán estabilidad, extensiones de editores (VS Code / PyCharm),
-distribución e instaladores.
+- `editors/vscode-pyzen/`: extensión independiente en JavaScript puro para
+  VS Code (gramática TextMate, diagnósticos JSON multimódulo, comandos,
+  definiciones, hover, símbolos y formateo básico).
+- `editors/pycharm-pyzen/`: instalador del bundle TextMate para PyCharm con
+  autodetección de versión y prueba en sandbox.
+- `scripts/`: scripts reproducibles de pruebas (`test.sh`), benchmarks
+  (`bench.sh`), empaquetado `.tar.gz` + `SHA-256` (`package-release.sh`),
+  instalación/actualización (`install-dist.sh`), desinstalación
+  (`uninstall-dist.sh`) y validación aislada (`test-dist.sh`).
 
 ## 4. Flujo de datos
 
@@ -339,10 +361,11 @@ La estrategia de 0.1 es una arena por proceso. Los detalles están en
 
 Consecuencias:
 
-- Implementación sencilla y segura.
-- Sin liberación de memoria hasta el final.
-- Sin ciclos en 0.1.
-- Posible consumo alto en programas con bucles que crean objetos.
+- Implementación sencilla, determinista y sin `unsafe` interno en la arena.
+- Sin liberación individual de memoria hasta finalizar el proceso.
+- Las referencias cíclicas entre instancias de clases son seguras en memoria
+  porque la arena libera todo el bloque al terminar el proceso.
+- Posible consumo proporcional al número de asignaciones en bucles largos.
 
 Fases posteriores evaluarán conteo de referencias y recolección de basura.
 
@@ -374,15 +397,22 @@ Cada código de error tiene al menos un caso que lo provoca y comprueba el span.
 
 Cada error corregido se conserva como prueba.
 
-### 9.5. Diferenciales
+### 9.5. Diferenciales y de estabilidad
 
-Cuando exista un subconjunto compatible con Python, se comparan programas
-equivalentes. Las diferencias intencionales se documentan.
+- `crates/pyzen-codegen/tests/differential_opt.rs`: compara la salida y los
+  diagnósticos de todos los programas entre `-O0` y `-O1`.
+- `crates/pyzen-codegen/tests/differential_python.rs`: compara los ejemplos
+  válidos de semántica compartida contra CPython (`python3`).
+- `crates/pyzen-cli/tests/stability.rs`: fuzzer determinista (prefijos,
+  mutaciones UTF-8 y entradas aleatorias) que verifica ausencia total de
+  pánicos, validez de rangos `Span` y éxito de bajada a IR verificada.
 
 ### 9.6. Rendimiento
 
-Se medirán por separado compilación, ejecución, memoria, tamaño de binarios y
-rendimiento del runtime. No se usarán microbenchmarks como única evidencia.
+`scripts/bench.sh` mide por separado frontend, compilación nativa, tamaño de
+binarios, tiempo de ejecución y memoria pico (línea base en
+[performance.md](performance.md)). No se usan microbenchmarks como única
+evidencia.
 
 ## 10. Dependencias
 
@@ -395,48 +425,46 @@ Política:
 - Cranelift se añadirá en la Fase 7, no antes.
 - No se añade un framework de CLI hasta la Fase 10.
 
-## 11. Integración continua
+## 11. Integración continua y publicación
 
-El workflow `.github/workflows/ci.yml` ejecuta:
+El workflow `.github/workflows/ci.yml` ejecuta en cada `push` y `pull_request`:
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
 cargo build --workspace
+cargo test --workspace
+(cd editors/vscode-pyzen && node --test test/core.test.js test/package.test.js test/integration.test.js)
+./editors/pycharm-pyzen/test/install_test.sh
+./scripts/test-dist.sh
 ```
 
-La toolchain está fijada en `rust-toolchain.toml`.
+El workflow `.github/workflows/release.yml` empaqueta y verifica la distribución
+`x86_64-unknown-linux-gnu` con sumas `SHA-256` al etiquetar versiones `v*`. La
+toolchain está fijada en `rust-toolchain.toml`.
 
 ## 12. Decisiones arquitectónicas
 
-Las decisiones importantes se registran en [decisions.md](decisions.md). Las
-que aún necesitan confirmación están en
+Las decisiones importantes se registran en [decisions.md](decisions.md) y
 [pending-decisions.md](pending-decisions.md).
 
-## 13. Estado actual
+## 13. Estado actual (Pyzen 0.1.0)
 
-Implementado:
+Completado y verificado en Linux `x86-64` (Fases 0 a 18):
 
-- Workspace de Cargo.
-- `pyzen-source`.
-- `pyzen-diagnostics`.
-- Pruebas unitarias y de integración de ambas crates.
-- Scripts y CI.
+- Las 10 crates del workspace (`pyzen-source`, `pyzen-diagnostics`,
+  `pyzen-lexer`, `pyzen-ast`, `pyzen-parser`, `pyzen-sema`, `pyzen-ir`,
+  `pyzen-codegen`, `pyzen-runtime`, `pyzen-cli`).
+- Biblioteca estándar nativa de 39 funciones tipadas, sistema de módulos y
+  dependencias locales con `pyzen.lock`, y clases con despacho estático.
+- Fuzzing determinista, suite diferencial `-O0`/`-O1` y contra CPython, y
+  benchmarks reproducibles.
+- Extensión de VS Code, integración TextMate para PyCharm (pendiente únicamente
+  de verificación visual manual en un entorno con GUI) y paquete de distribución
+  `.tar.gz` con instalador/actualizador verificado mediante `SHA-256`.
 
-No implementado:
+Pendiente para versiones posteriores a `0.1.0`:
 
-- Lexer.
-- Parser y AST.
-- Sistema de tipos y análisis semántico.
-- IR.
-- Backend.
-- Runtime y enlazador.
-- CLI.
-- Biblioteca estándar.
-- Módulos.
-- Clases.
-- Editores.
-
-No se declarará ninguna fase terminada hasta cumplir sus criterios de
-aceptación.
+- Verificación nativa dedicada en Windows `x86-64` y macOS `ARM64`.
+- Servidor LSP en tiempo real, recolección de basura / liberación incremental de
+  memoria, herencia/protocolos y manejo estructurado de errores recuperables.

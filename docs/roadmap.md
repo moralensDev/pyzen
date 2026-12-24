@@ -1,6 +1,6 @@
 # Roadmap de Pyzen
 
-**Última actualización:** decimoséptima entrega — Fases 0 a 17 completadas (**Hito E — Producto** alcanzado en Linux `x86-64`).
+**Última actualización:** decimoctava entrega — Fases 0 a 18 completadas (Plan Maestro `v0.1.0` completado para Linux `x86-64`).
 
 ## 1. Estado de las fases
 
@@ -24,7 +24,7 @@
 | 15 | Integración con VS Code | Completada (`editors/vscode-pyzen`; LSP pendiente) | 10, 14 |
 | 16 | Integración con PyCharm | Parcial (bundle TextMate instalado; verificación visual pendiente) | 15 |
 | 17 | Instalación y distribución | Completada en Linux `x86-64` (`.tar.gz`, `SHA-256`, instalador/actualizador, `test-dist.sh` y `release.yml`) | 8, 10, 15 |
-| 18 | Documentación final | Pendiente | 1-17 |
+| 18 | Documentación final | Completada (9 manuales oficiales, `docs/INDEX.md`, auditoría de coherencia y documentación incluida en el paquete) | 1-17 |
 
 Una fase solo se marca como completada cuando cumple todos sus criterios de
 aceptación, tiene pruebas y la documentación está actualizada.
@@ -96,10 +96,18 @@ Entregado:
 - Harness automático sobre los 28 ejemplos válidos, 64 casos inválidos y 7 de
   runtime.
 
-## 5. Próximos pasos (en orden estricto, sin saltar fases)
+## 5. Evolución posterior a `v0.1.0`
 
-1. Completar los 9 documentos obligatorios de usuario y contribución (**Fase 18 — Documentación final**).
-2. Verificación visual pendiente en la GUI de PyCharm (Fase 16) y runners nativos propios antes de habilitar distribuciones para Windows `x86-64` y macOS `ARM64`.
+Completadas las Fases 0 a 18 del plan maestro inicial en Linux `x86-64`, las
+siguientes líneas de evolución son:
+
+1. Verificación visual manual en la GUI de PyCharm (Fase 16) y runners nativos
+   propios para habilitar distribuciones oficiales en Windows `x86-64` y macOS
+   `ARM64`.
+2. Servidor de lenguaje (LSP) para diagnósticos en tiempo de edición,
+   autocompletado y navegación entre módulos.
+3. Evolución del modelo de memoria (liberación incremental / conteo de
+   referencias o recolector) y nuevas capacidades del lenguaje (`0.2+`).
 
 No se debe empezar el backend antes de que la verificación de tipos y la IR sean
 válidas.

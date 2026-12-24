@@ -1,18 +1,23 @@
-# Guía de la línea de comandos (`pyzen`)
+# Referencia de la línea de comandos (`pyzen`)
 
-**Estado:** implementada y verificada en `crates/pyzen-cli` (Fases 10 y 12:
-proyectos multimódulo, `[dependencies]`, `pyzen.lock` y compilación incremental).
+**Estado:** implementada y verificada en `crates/pyzen-cli` (Pyzen 0.1.0).
 
 El ejecutable oficial del compilador es `pyzen`. Permite crear proyectos,
 comprobar tipos, inspeccionar la IR, compilar ejecutables nativos autónomos,
 ejecutar programas y diagnosticar el entorno de compilación sin depender de
 Python.
 
+> Para instalar `pyzen` desde cero usando el paquete binario `.tar.gz`, consulta
+> la [Guía de instalación](installation.md). Para organizar aplicaciones
+> multimódulo y dependencias en `pyzen.toml`, consulta la
+> [Guía de proyectos](projects-guide.md).
+
 ---
 
-## 1. Instalación y puesta en marcha rápida
+## 1. Puesta en marcha rápida
 
-Desde la raíz del repositorio de Pyzen:
+Si ya instalaste el paquete binario (`./install.sh`), `pyzen` está en
+`~/.local/bin/pyzen`. Si trabajas desde el código fuente del repositorio:
 
 ```bash
 # Compilar el compilador `pyzen` y la biblioteca nativa `libpyzen_runtime.a` en modo release

@@ -87,6 +87,11 @@ pkg_dir="$(find "${extract_dir}" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
 # Comprobar actualización limpia y preservación de vecinos.
 [[ "$(tr -d '[:space:]' < "${prefix_dir}/share/pyzen/VERSION")" == "0.1.0" ]]
 [[ ! -e "${prefix_dir}/share/pyzen/obsoleto.txt" ]]
+[[ -f "${prefix_dir}/share/pyzen/docs/INDEX.md" ]]
+[[ -f "${prefix_dir}/share/pyzen/docs/language-manual.md" ]]
+[[ -f "${prefix_dir}/share/pyzen/docs/projects-guide.md" ]]
+[[ -f "${prefix_dir}/share/pyzen/docs/vscode-guide.md" ]]
+[[ -f "${prefix_dir}/share/pyzen/docs/contributing-guide.md" ]]
 [[ ! -d "${vscode_dir}/moralensdev.pyzen-0.0.9" ]]
 [[ -f "${vscode_dir}/moralensdev.pyzen-0.1.0/package.json" ]]
 [[ -x "${prefix_dir}/bin/herramienta-vecina" ]]
