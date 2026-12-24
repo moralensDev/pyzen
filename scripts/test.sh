@@ -15,7 +15,7 @@ cargo test --workspace
 
 # Extensión de VS Code (solo si Node está disponible; no es dependencia del compilador).
 if command -v node >/dev/null 2>&1; then
-    (cd editors/vscode-pyzen && node --test test/)
+    (cd editors/vscode-pyzen && node --test test/core.test.js test/package.test.js test/integration.test.js)
 fi
 
 # Integración de PyCharm (instalador probado en un directorio temporal).

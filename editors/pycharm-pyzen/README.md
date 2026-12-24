@@ -28,9 +28,9 @@ editors/pycharm-pyzen/install.sh
 El script:
 
 1. Copia el bundle a `~/.local/share/pyzen/textmate/Pyzen`.
-2. Si PyCharm **no** está en ejecución, registra el bundle en
-   `~/.config/JetBrains/PyCharm2026.2/options/textmate.xml` (haciendo antes una
-   copia `.bak`).
+2. Si PyCharm **no** está en ejecución, autodetecta la versión más reciente en
+   `~/.config/JetBrains/PyCharm*` (o `PyCharmCE*`) y registra el bundle en
+   `<config>/options/textmate.xml` (haciendo antes una copia `.bak`).
 3. Si PyCharm está abierto, no toca la configuración: ciérralo y repite el
    comando.
 

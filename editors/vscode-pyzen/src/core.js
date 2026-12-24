@@ -113,6 +113,57 @@ function secondaryLabels(diagnostic) {
   return (diagnostic.labels || []).filter((label) => label.style === 'secondary');
 }
 
+/**
+ * Resolves the target file path reported by a compiler diagnostic.
+ * Falls back to `fallbackFile` when the compiler reports no concrete path.
+ *
+ * @param {string|undefined|null} diagnosticFile `file` field from JSON output.
+ * @param {string} fallbackFile Checked document path.
+ * @param {string} cwd Working directory passed to `pyzen check`.
+ * @returns {string} Absolute normalized file system path.
+ */
+function resolveDiagnosticFile(diagnosticFile, fallbackFile, cwd) {
+  const path = require('path');
+  const trimmed = typeof diagnosticFile === 'string' ? diagnosticFile.trim() : '';
+  if (!trimmed || trimmed === '<desconocido>') {
+    return path.resolve(fallbackFile);
+  }
+  if (path.isAbsolute(trimmed)) {
+    return path.normalize(trimmed);
+  }
+  const base = cwd ? path.resolve(cwd) : path.dirname(path.resolve(fallbackFile));
+  return path.resolve(base, trimmed);
+}
+
+/**
+ * Groups normalized diagnostics by their resolved target file path.
+ * Always includes `fallbackFile` (mapped to `[]` when clean) so callers clear
+ * stale diagnostics on the checked document even when errors live in imports.
+ *
+ * @param {Array<object>} diagnostics Normalized diagnostics from `parseDiagnostics`.
+ * @param {string} fallbackFile Checked document path.
+ * @param {string} cwd Working directory passed to `pyzen check`.
+ * @returns {Map<string, Array<object>>}
+ */
+function groupDiagnosticsByFile(diagnostics, fallbackFile, cwd) {
+  const path = require('path');
+  /** @type {Map<string, Array<object>>} */
+  const grouped = new Map();
+  if (fallbackFile) {
+    grouped.set(path.resolve(fallbackFile), []);
+  }
+  for (const diagnostic of diagnostics || []) {
+    const target = resolveDiagnosticFile(diagnostic && diagnostic.file, fallbackFile, cwd);
+    const list = grouped.get(target);
+    if (list) {
+      list.push(diagnostic);
+    } else {
+      grouped.set(target, [diagnostic]);
+    }
+  }
+  return grouped;
+}
+
 const SYMBOL_PATTERNS = [
   { regex: /^\s*class\s+([A-Za-z_]\w*)/, kind: 'class', group: 1 },
   { regex: /^\s*def\s+([A-Za-z_]\w*)/, kind: 'function', group: 1 },
@@ -273,6 +324,8 @@ module.exports = {
   diagnosticRange,
   diagnosticMessage,
   secondaryLabels,
+  resolveDiagnosticFile,
+  groupDiagnosticsByFile,
   collectSymbols,
   findDefinition,
   builtinHelp,

@@ -12,7 +12,26 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 bundle_src="${repo_root}/editors/vscode-pyzen"
 data_home="${XDG_DATA_HOME:-${HOME}/.local/share}"
 bundle_dst="${data_home}/pyzen/textmate/Pyzen"
-config_root="${PYCHARM_CONFIG:-${HOME}/.config/JetBrains/PyCharm2026.2}"
+
+detect_pycharm_config() {
+    local jetbrains_dir="${XDG_CONFIG_HOME:-${HOME}/.config}/JetBrains"
+    if [[ -d "${jetbrains_dir}" ]]; then
+        local latest=""
+        latest="$(find "${jetbrains_dir}" -maxdepth 1 -mindepth 1 -type d \
+            \( -name 'PyCharm20*' -o -name 'PyCharmCE20*' \) \
+            | sed -E 's#.*/PyCharm(CE)?([0-9.]+)$#\2\t&#' \
+            | sort -V \
+            | tail -n 1 \
+            | cut -f2- || true)"
+        if [[ -n "${latest}" ]]; then
+            printf '%s\n' "${latest}"
+            return 0
+        fi
+    fi
+    printf '%s\n' "${jetbrains_dir}/PyCharm2026.2"
+}
+
+config_root="${PYCHARM_CONFIG:-$(detect_pycharm_config)}"
 textmate_xml="${config_root}/options/textmate.xml"
 
 dry_run=0
@@ -25,7 +44,7 @@ for arg in "$@"; do
         --uninstall) uninstall=1 ;;
         -h | --help)
             echo "uso: $0 [--dry-run] [--no-register] [--uninstall]"
-            echo "  PYCHARM_CONFIG  directorio de configuración (por defecto ~/.config/JetBrains/PyCharm2026.2)"
+            echo "  PYCHARM_CONFIG  directorio de configuración (por defecto autodetecta la versión más reciente en ~/.config/JetBrains/PyCharm*)"
             exit 0
             ;;
         *)
@@ -120,5 +139,5 @@ print(f"registrado {bundle} en {xml_path} (copia en {xml_path}.bak)")
 PY
 
 echo
-echo "Listo. Abre PyCharm 2026.2 y comprueba que los .pyzen se resaltan."
+echo "Listo. Abre PyCharm ($(basename "${config_root}")) y comprueba que los .pyzen se resaltan."
 echo "Los comandos de compilación se configuran como External Tools (ver README.md)."

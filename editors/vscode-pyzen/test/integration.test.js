@@ -41,6 +41,24 @@ test('real compiler JSON output maps to editor diagnostics', { skip: !hasCompile
     });
     assert.equal(good.status, 0, `stderr: ${good.stderr}`);
     assert.deepEqual(core.parseDiagnostics(good.stderr), []);
+
+    // Multi-module contract: error inside imported `helper.pyzen` must resolve
+    // to `helper.pyzen` instead of painting onto `entry.pyzen`.
+    const helperFile = path.join(dir, 'helper.pyzen');
+    const entryFile = path.join(dir, 'entry.pyzen');
+    fs.writeFileSync(helperFile, 'def roto() -> int:\n    return "mal"\n');
+    fs.writeFileSync(entryFile, 'import helper\nprint(helper.roto())\n');
+    const multi = spawnSync(compiler, ['check', '--format', 'json', entryFile], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(multi.status, 1, `stderr: ${multi.stderr}`);
+    const multiParsed = core.parseDiagnostics(multi.stderr);
+    const grouped = core.groupDiagnosticsByFile(multiParsed, entryFile, dir);
+    assert.deepEqual(grouped.get(path.resolve(entryFile)), []);
+    const helperDiagnostics = grouped.get(path.resolve(helperFile));
+    assert.ok(helperDiagnostics && helperDiagnostics.length > 0, `grouped: ${[...grouped.keys()]}`);
+    assert.equal(helperDiagnostics[0].code, 'E0303');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -127,6 +127,6 @@
     }
   },
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/core.test.js test/package.test.js test/integration.test.js"
   }
 }

@@ -17,9 +17,10 @@ dependencias npm en tiempo de ejecución):
   estándar, `self`, clases y funciones.
 - **Diagnósticos:** ejecuta `pyzen check --format json` al abrir y guardar (o
   bajo demanda), convierte las posiciones 1-based del compilador a rangos
-  0-based de VS Code, publica código, severidad, mensaje, ayuda y etiquetas
+  0-based de VS Code, enruta cada diagnóstico a su archivo real (`file`) en
+  proyectos multimódulo, publica código, severidad, mensaje, ayuda y etiquetas
   secundarias como información relacionada. Los diagnósticos se limpian al
-  cerrar el documento.
+  corregir errores o cerrar el documento.
 - **Comandos:** `Pyzen: Check`, `Pyzen: Build`, `Pyzen: Run` y
   `Pyzen: Test Project` (terminal integrada, directorio del proyecto detectado
   por `pyzen.toml`).
@@ -34,17 +35,19 @@ dependencias npm en tiempo de ejecución):
 
 ## 2. Verificación
 
-`cd editors/vscode-pyzen && node --test test/` (Node 26, runner integrado, sin
-dependencias):
+`cd editors/vscode-pyzen && node --test test/core.test.js test/package.test.js test/integration.test.js`
+(compatible con Node 20/22/24/26, runner integrado, sin dependencias):
 
-- Conversión de posiciones y tolerancia a JSON vacío/ inválido/parcial.
+- Conversión de posiciones, enrutamiento multimódulo por archivo y tolerancia a
+  JSON vacío/inválido/parcial.
 - Índice de símbolos, definiciones, `wordAt`, hover y formateo.
 - Búsqueda de la raíz del proyecto (`pyzen.toml`).
 - Validación de `package.json`, gramática TextMate (regexes compilables) y
   `language-configuration.json`.
-- **Contrato real con el compilador:** compila un archivo válido e inválido con
-  el binario `pyzen` y verifica que el JSON se mapea a diagnósticos (se omite si
-  el binario no está compilado).
+- **Contrato real con el compilador:** compila archivos válidos, inválidos y un
+  proyecto multimódulo con error en un módulo importado usando el binario
+  `pyzen`, y verifica que el JSON se mapea al archivo exacto de cada diagnóstico
+  (se omite si el binario no está compilado).
 
 Además, `fmt`, `clippy -D warnings`, `build` y la suite completa del compilador
 siguen en verde.

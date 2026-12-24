@@ -29,7 +29,7 @@ Las más importantes:
 
 | Tema | Python | Pyzen 0.1 |
 | --- | --- | --- |
-| Anotaciones | Opcionales | Obligatorias en parámetros y retorno |
+| Anotaciones | Opcionales | Obligatorias en parámetros, retorno y primera asignación de variables (`E0320`) |
 | Verificación | Dinámica | Estática, antes de generar código |
 | `bool` | Subtipo de `int` | Tipo distinto, sin aritmética |
 | Verdad | Cualquier valor puede ser verdadero/falso | Las condiciones deben ser `bool` |
@@ -658,8 +658,11 @@ Reglas:
   una diferencia documentada.
 - Los builtins pueden sombrearse con una variable (de módulo o local) o una
   función del módulo; en ese ámbito el nombre deja de referirse al builtin.
-- No hay `abs`, `min`, `max`, `sum`, `sorted`, `map`, `filter`, `enumerate`,
-  `zip`, `open` ni otras funciones de la biblioteca estándar en 0.1.
+- Además de las funciones incorporadas básicas (`print`, `len`, `range`,
+  `input`, `int`, `float`, `str`), la biblioteca estándar nativa de 0.1
+  proporciona funciones tipadas de consola, cadenas, listas, matemáticas,
+  aserciones y archivos documentadas en [stdlib.md](stdlib.md). No existen aún
+  funciones de orden superior como `map`, `filter` o `sorted`.
 
 ### 7.1. Formato de `print`
 
@@ -672,9 +675,11 @@ Reglas:
 
 ## 8. Modelo de ejecución
 
-- El programa es un único archivo `.pyzen` en 0.1.
-- Las instrucciones del nivel superior se ejecutan en orden.
-- Las definiciones de funciones no se ejecutan; solo declaran funciones.
+- Un programa puede ser un archivo `.pyzen` independiente o un proyecto
+  multimódulo con `pyzen.toml` (véase [modules.md](modules.md)).
+- Las instrucciones del nivel superior de cada módulo cargado se ejecutan en
+  orden topológico de dependencias antes del módulo de entrada.
+- Las definiciones de funciones y clases no ejecutan su cuerpo al declararse.
 - No se exige una función `main`.
 - No hay `__name__`, `__file__` ni variables especiales de Python.
 - No hay argumentos de línea de comandos en 0.1.
@@ -695,6 +700,8 @@ No hay excepciones de usuario en 0.1. Los siguientes casos terminan el proceso:
 | `E6003` | Índice de lista fuera de rango o negativo |
 | `E6004` | Fallo de asignación de memoria |
 | `E6005` | Error de entrada/salida al leer stdin |
+| `E6006` | Fallo de aserción (`assert_true`) o aborto explícito (`panic`) |
+| `E6007` | Error de lectura o escritura de archivos |
 
 El formato previsto es:
 
@@ -727,19 +734,21 @@ La estrategia de 0.1 es una **arena por proceso**:
 El modelo completo y las alternativas futuras están en
 [memory-model.md](memory-model.md).
 
-## 11. Módulos e importaciones
+## 11. Módulos, importaciones y clases
 
-Implementados en la Fase 12 y especificados en detalle en
-[modules.md](modules.md):
-
-- `import a.b [as alias]` y `from a.b import simbolo [as alias], ...` en el
-  nivel superior del archivo (sin `from m import *` ni importaciones relativas).
-- Resolución determinista de rutas sobre `<proyecto>/src/` y dependencias
-  locales `[dependencies]` declaradas en `pyzen.toml` con validación SemVer y
-  archivo de bloqueo `pyzen.lock`.
-- Detección estática de módulos inexistentes (`E2009`), ciclos de importación
-  (`E2010`), privacidad por prefijo `_` (`E2011`) y errores de dependencias
-  (`E2012`).
+- **Módulos y proyectos** (Fase 12, [modules.md](modules.md)):
+  - `import a.b [as alias]` y `from a.b import simbolo [as alias], ...` en el
+    nivel superior del archivo (sin `from m import *` ni importaciones relativas).
+  - Resolución determinista de rutas sobre `<proyecto>/src/` y dependencias
+    locales `[dependencies]` declaradas en `pyzen.toml` con validación SemVer y
+    archivo de bloqueo `pyzen.lock`.
+  - Detección estática de módulos inexistentes (`E2009`), ciclos de importación
+    (`E2010`), privacidad por prefijo `_` (`E2011`) y errores de dependencias
+    (`E2012`).
+- **Clases y objetos** (Fase 13, [classes.md](classes.md)):
+  - `class Nombre:` en el nivel superior con campos tipados, métodos con `self`
+    obligatorio (`E0319`) e inicialización definida completa en `__init__`
+    (`E2013`), sin herencia en 0.1 y con despacho estático.
 
 ## 12. Compatibilidad
 

@@ -16,12 +16,14 @@ function activate(context) {
 
   const config = () => vscode.workspace.getConfiguration('pyzen');
   const compilerPath = () => config().get('compilerPath', 'pyzen') || 'pyzen';
+  /** @type {Map<string, Set<string>>} */
+  const publishedByOrigin = new Map();
 
   function projectRootFor(filePath) {
     return core.findProjectRoot(path.dirname(filePath), (candidate) => fs.existsSync(candidate));
   }
 
-  function diagnosticToVsCode(document, diagnostic) {
+  function diagnosticToVsCode(targetUri, diagnostic) {
     const range = core.diagnosticRange(diagnostic);
     const vsRange = new vscode.Range(
       new vscode.Position(range.start.line, range.start.character),
@@ -42,7 +44,7 @@ function activate(context) {
         (label) =>
           new vscode.DiagnosticRelatedInformation(
             new vscode.Location(
-              document.uri,
+              targetUri,
               new vscode.Range(
                 new vscode.Position(label.start.line, label.start.character),
                 new vscode.Position(label.end.line, label.end.character),
@@ -58,7 +60,8 @@ function activate(context) {
   }
 
   /**
-   * Runs `pyzen check --format json` on `document` and publishes diagnostics.
+   * Runs `pyzen check --format json` on `document` and publishes diagnostics
+   * routed to each diagnostic's real source file (including imported modules).
    *
    * @param {vscode.TextDocument} document
    * @param {{silent?: boolean}} [options]
@@ -68,6 +71,7 @@ function activate(context) {
       return;
     }
     const filePath = document.uri.fsPath;
+    const originKey = path.resolve(filePath);
     const root = projectRootFor(filePath) || path.dirname(filePath);
     execFile(
       compilerPath(),
@@ -98,7 +102,28 @@ function activate(context) {
           output.appendLine(raw || String(error.message || error));
           output.show(true);
         }
-        diagnostics.set(document.uri, parsed.map((d) => diagnosticToVsCode(document, d)));
+
+        const grouped = core.groupDiagnosticsByFile(parsed, originKey, root);
+        const previousTargets = publishedByOrigin.get(originKey) || new Set();
+        for (const oldPath of previousTargets) {
+          if (!grouped.has(oldPath)) {
+            diagnostics.delete(vscode.Uri.file(oldPath));
+          }
+        }
+
+        const currentTargets = new Set();
+        for (const [targetPath, fileDiagnostics] of grouped) {
+          const targetUri =
+            targetPath === originKey ? document.uri : vscode.Uri.file(targetPath);
+          diagnostics.set(
+            targetUri,
+            fileDiagnostics.map((d) => diagnosticToVsCode(targetUri, d)),
+          );
+          if (fileDiagnostics.length > 0) {
+            currentTargets.add(targetPath);
+          }
+        }
+        publishedByOrigin.set(originKey, currentTargets);
       },
     );
   }
@@ -179,6 +204,14 @@ function activate(context) {
     }),
 
     vscode.workspace.onDidCloseTextDocument((document) => {
+      const originKey = path.resolve(document.uri.fsPath);
+      const targets = publishedByOrigin.get(originKey);
+      if (targets) {
+        for (const targetPath of targets) {
+          diagnostics.delete(vscode.Uri.file(targetPath));
+        }
+        publishedByOrigin.delete(originKey);
+      }
       diagnostics.delete(document.uri);
     }),
 

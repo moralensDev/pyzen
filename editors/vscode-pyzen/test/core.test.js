@@ -141,3 +141,37 @@ test('builtinHelp knows builtins, keywords and types', () => {
   assert.equal(core.builtinHelp('variable_desconocida'), null);
   assert.equal(core.builtinHelp(''), null);
 });
+
+test('groupDiagnosticsByFile routes multi-module diagnostics to each file and clears origin', () => {
+  const root = path.resolve('/work/app');
+  const mainFile = path.join(root, 'src', 'main.pyzen');
+  const utilFile = path.join(root, 'src', 'util.pyzen');
+  const parsed = core.parseDiagnostics(
+    JSON.stringify([
+      {
+        file: 'src/util.pyzen',
+        code: 'E0301',
+        severity: 'error',
+        message: 'tipo incompatible',
+        labels: [],
+      },
+      {
+        file: '<desconocido>',
+        code: 'E7001',
+        severity: 'error',
+        message: 'fallo sin archivo',
+        labels: [],
+      },
+    ]),
+  );
+
+  const grouped = core.groupDiagnosticsByFile(parsed, mainFile, root);
+  assert.equal(grouped.get(utilFile).length, 1);
+  assert.equal(grouped.get(utilFile)[0].code, 'E0301');
+  assert.equal(grouped.get(mainFile).length, 1);
+  assert.equal(grouped.get(mainFile)[0].code, 'E7001');
+
+  const onlyImported = core.groupDiagnosticsByFile([parsed[0]], mainFile, root);
+  assert.deepEqual(onlyImported.get(mainFile), []);
+  assert.equal(onlyImported.get(utilFile).length, 1);
+});

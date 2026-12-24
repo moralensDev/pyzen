@@ -57,4 +57,20 @@ data = json.loads(re.search(r"<!\[CDATA\[(.*?)\]\]>", text, re.S).group(1))
 assert data == {}, data
 PY
 
+# 5. Autodetección de versión más reciente cuando PYCHARM_CONFIG no está definido.
+mkdir -p "${tmp}/xdg_cfg/JetBrains/PyCharmCE2025.3/options" \
+         "${tmp}/xdg_cfg/JetBrains/PyCharm2026.3/options"
+for dir in PyCharmCE2025.3 PyCharm2026.3; do
+    cat > "${tmp}/xdg_cfg/JetBrains/${dir}/options/textmate.xml" <<'XML'
+<application>
+  <component name="TextMateUserBundlesSettings"><![CDATA[{}]]></component>
+</application>
+XML
+done
+
+PYZEN_SKIP_IDE_CHECK=1 XDG_CONFIG_HOME="${tmp}/xdg_cfg" XDG_DATA_HOME="${tmp}/data" \
+    "${installer}" >/dev/null
+grep -q '"Pyzen"' "${tmp}/xdg_cfg/JetBrains/PyCharm2026.3/options/textmate.xml"
+grep -q 'CDATA\[{}\]' "${tmp}/xdg_cfg/JetBrains/PyCharmCE2025.3/options/textmate.xml"
+
 echo "instalador de PyCharm: ok"

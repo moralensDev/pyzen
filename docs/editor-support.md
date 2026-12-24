@@ -46,8 +46,9 @@ estable. Cuando exista un servidor de lenguaje, la extensión podrá usar LSP.
   `Pyzen: Test Project`.
 - [x] Configuración de la ruta del compilador (`pyzen.compilerPath`).
 - [x] Salida del compilador en un canal dedicado (`Pyzen`).
-- [x] Diagnósticos con ubicación (JSON del compilador, código, ayuda y
-  etiquetas secundarias como información relacionada).
+- [x] Diagnósticos con ubicación (JSON del compilador, código, ayuda,
+  etiquetas secundarias como información relacionada y enrutamiento al archivo
+  real en proyectos multimódulo).
 
 ### 3.2. Segunda versión
 
@@ -122,25 +123,33 @@ pyzen --version
 
 ### 5.2. Diagnósticos
 
-En una primera fase, el editor puede analizar la salida de texto. En una fase
-posterior se ofrecerá JSON:
+El compilador ofrece salida de texto (`--format text`) y un arreglo JSON
+estructurado conforme a RFC 8259 (`--format json`) con posiciones 1-based:
 
 ```json
-{
-  "code": "E0301",
-  "severity": "error",
-  "message": "tipo incompatible en la asignación",
-  "file": "main.pyzen",
-  "range": {
-    "start": { "line": 3, "column": 12 },
-    "end": { "line": 3, "column": 20 }
-  },
-  "labels": [],
-  "help": "proporciona un valor entero o cambia el tipo declarado"
-}
+[
+  {
+    "file": "src/main.pyzen",
+    "code": "E0301",
+    "severity": "error",
+    "message": "tipo incompatible en la asignación",
+    "labels": [
+      {
+        "style": "primary",
+        "message": "se esperaba `int`, se encontró `str`",
+        "byte_start": 12,
+        "byte_end": 20,
+        "start_line": 3,
+        "start_column": 13,
+        "end_line": 3,
+        "end_column": 21
+      }
+    ],
+    "notes": [],
+    "help": "proporciona un valor entero o cambia el tipo declarado"
+  }
+]
 ```
-
-La estructura exacta se definirá antes de considerarla estable.
 
 ### 5.3. Códigos de salida
 
@@ -176,6 +185,8 @@ resaltar construcciones no admitidas como si fueran válidas.
 - No existe LSP: los diagnósticos se piden al abrir/guardar.
 - Ir a definición solo busca en el documento actual.
 - No hay autocompletado.
-- No existe integración con PyCharm.
+- En PyCharm la integración usa el plugin TextMate y External Tools (sin LSP ni
+  integración con la vista Problems), y queda pendiente la comprobación visual
+  en un entorno con interfaz gráfica.
 
 Este documento describe el plan y el estado real de cada parte.

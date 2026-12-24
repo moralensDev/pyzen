@@ -8,9 +8,10 @@ Node en tiempo de ejecución: solo invoca el compilador `pyzen`.
 - Reconocimiento de archivos `.pyzen` y resaltado de sintaxis TextMate
   (comentarios, cadenas con escapes, números en todas las bases, palabras clave,
   tipos, funciones de la biblioteca estándar, `self`, clases y funciones).
-- Diagnósticos del compilador al abrir y guardar, con ubicación exacta, código
-  (`E0301`, `E2013`, ...), ayuda y etiquetas secundarias como información
-  relacionada.
+- Diagnósticos del compilador al abrir y guardar (incluidos errores en módulos
+  importados de un proyecto multimódulo, asignados a su archivo real), con
+  ubicación exacta, código (`E0301`, `E2013`, ...), ayuda y etiquetas
+  secundarias como información relacionada.
 - Comandos:
   - `Pyzen: Check` — comprueba el archivo actual y publica diagnósticos.
   - `Pyzen: Build` — compila el archivo actual en una terminal.
@@ -67,7 +68,7 @@ Reinicia VS Code.
 
 ```bash
 cd editors/vscode-pyzen
-node --test test/
+node --test test/core.test.js test/package.test.js test/integration.test.js
 ```
 
 Las pruebas cubren la lógica pura de la extensión, los metadatos de VS Code, la

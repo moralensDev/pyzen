@@ -46,4 +46,7 @@ jobs:
 
       - name: Pruebas de la extensión de VS Code
         working-directory: editors/vscode-pyzen
-        run: node --test test/
+        run: node --test test/core.test.js test/package.test.js test/integration.test.js
+
+      - name: Pruebas del instalador de PyCharm
+        run: ./editors/pycharm-pyzen/test/install_test.sh

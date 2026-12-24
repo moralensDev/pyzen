@@ -24,21 +24,23 @@ Hallazgos:
 ## 2. Entregado
 
 - `editors/pycharm-pyzen/install.sh`: copia el bundle a
-  `~/.local/share/pyzen/textmate/Pyzen` y lo registra en
-  `~/.config/JetBrains/PyCharm2026.2/options/textmate.xml` con copia `.bak`.
-  Soporta `--dry-run`, `--no-register`, `--uninstall` y `PYCHARM_CONFIG`.
+  `~/.local/share/pyzen/textmate/Pyzen` y autodetecta el directorio más
+  reciente `~/.config/JetBrains/PyCharm*` (o `PyCharmCE*`), registrándolo en
+  `options/textmate.xml` con copia `.bak`. Soporta `--dry-run`, `--no-register`,
+  `--uninstall` y `PYCHARM_CONFIG`.
 - Bundle instalado en esta máquina para PyCharm 2026.2 (no para 2026.1).
 - `editors/pycharm-pyzen/README.md`: instalación, External Tools
   (`check`/`build`/`run`) y limitaciones.
 - `editors/pycharm-pyzen/test/install_test.sh`: prueba completa del instalador
-  (dry-run, instalación, idempotencia, desinstalación) sobre un directorio de
-  configuración temporal.
+  (dry-run, instalación, idempotencia, desinstalación y autodetección de la
+  versión más reciente de PyCharm) sobre un directorio temporal, ejecutada
+  tanto localmente como en GitHub Actions CI.
 
 ## 3. Verificación automática
 
 - `editors/pycharm-pyzen/test/install_test.sh` en verde.
 - La gramática y el `package.json` son los mismos que valida la extensión de
-  VS Code (`node --test editors/vscode-pyzen/test/`).
+  VS Code (`node --test test/core.test.js test/package.test.js test/integration.test.js`).
 - `textmate.xml` resultante es JSON válido con una sola entrada:
   `{"/home/alens-james/.local/share/pyzen/textmate/Pyzen": {"name": "Pyzen", "enabled": true}}`.
 - `fmt`, `clippy -D warnings`, build y suite completa del compilador en verde.
